@@ -137,11 +137,20 @@ async function handleStripeEvent(event: Stripe.Event): Promise<void> {
           // Read the quote once (service-role): supplies payments metadata
           // (city/service_type) and the customer's contact for the handoff email.
           // PII read — scoped narrowly by quote id.
-          const { data: quote } = await supabase
+          const { data: quote, error: quoteError } = await supabase
             .from('quote_requests')
             .select('customer_id, city, address, description, special_requests, service_type, customer:users!customer_id(full_name, email, phone)')
             .eq('id', quote_request_id)
             .single();
+
+          // F1 (DLD-696 review): a failed quote read must not be treated as
+          // "no customer" — that would return success and Stripe would never
+          // redeliver, leaving a paid pro with no thread link or booking unlock.
+          // Throwing is safe: the capture update and payments insert are idempotent.
+          if (quoteError) {
+            logger.error('Lead unlock: quote read failed', { function: 'handleStripeEvent', quoteRequestId: quote_request_id }, quoteError);
+            throw quoteError;
+          }
 
           const leadCity = quote?.city || '';
           const serviceType = quote?.service_type || '';
