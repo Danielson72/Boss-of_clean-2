@@ -5,6 +5,7 @@ import {
   getClientIp,
   RATE_LIMITS,
 } from '@/lib/middleware/rate-limit'
+import { resolveDashboardRole } from '@/lib/auth/dashboard-role'
 
 // Map DB role to dashboard path segment.
 // The 'cleaner' role maps to '/dashboard/pro'; all others map to themselves.
@@ -84,14 +85,14 @@ export async function middleware(request: NextRequest) {
       .single()
 
     if (roleError) {
-      console.error(`[middleware] Role query FAILED for user ${user.id} (${user.email}):`, roleError.message)
+      console.error(`[middleware] Role query FAILED for user ${user.id}:`, roleError.message)
     }
 
-    // CRITICAL: Fall back to user_metadata.role when DB query fails (e.g. RLS timing)
-    const userRole = userData?.role || user.user_metadata?.role || 'customer'
+    // DLD-699: DB role only. user_metadata is user-editable and must not drive routing.
+    const userRole = resolveDashboardRole(userData?.role)
 
     if (!userData?.role) {
-      console.error(`[middleware] DB role missing for user ${user.id}, using fallback: "${userRole}"`)
+      console.error(`[middleware] DB role missing for user ${user.id}, defaulting to customer`)
     }
 
     const dashboardPath = roleToDashboardPath(userRole as string)
@@ -140,7 +141,7 @@ export async function middleware(request: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    const userRole = userData?.role || user.user_metadata?.role || 'customer'
+    const userRole = resolveDashboardRole(userData?.role)
     const url = request.nextUrl.clone()
     url.pathname = roleToDashboardPath(userRole as string)
     return NextResponse.redirect(url)
