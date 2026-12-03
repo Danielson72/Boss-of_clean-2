@@ -5,6 +5,7 @@ import {
   getClientIp,
   RATE_LIMITS,
 } from '@/lib/middleware/rate-limit'
+import { resolveDashboardRole } from '@/lib/auth/dashboard-role'
 
 // Map DB role to dashboard path segment.
 // The 'cleaner' role maps to '/dashboard/pro'; all others map to themselves.
@@ -14,6 +15,20 @@ function roleToDashboardPath(role: string): string {
   if (role === 'customer') return '/dashboard/customer'
   console.error(`[middleware] Unknown role "${role}", defaulting to /dashboard/customer`)
   return '/dashboard/customer'
+}
+
+// DLD-699: when the DB role can't be read, show a retry state instead of
+// guessing a dashboard. Guessing 'customer' would send a pro to the wrong one.
+// Session cookies refreshed on `response` are carried over.
+function roleUnavailableResponse(request: NextRequest, response: NextResponse): NextResponse {
+  const retryHref = request.nextUrl.pathname + request.nextUrl.search
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>We couldn't load your account</title></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;text-align:center"><h1 style="font-size:1.5rem">We couldn't load your account</h1><p>Something went wrong on our side. Please try again in a moment.</p><p><a href="${encodeURI(retryHref)}" style="display:inline-block;padding:.75rem 1.5rem;background:#1d4ed8;color:#fff;border-radius:.5rem;text-decoration:none">Try again</a></p></body></html>`
+  const res = new NextResponse(html, {
+    status: 503,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '5' },
+  })
+  response.cookies.getAll().forEach((cookie) => res.cookies.set(cookie))
+  return res
 }
 
 export async function middleware(request: NextRequest) {
@@ -84,17 +99,19 @@ export async function middleware(request: NextRequest) {
       .single()
 
     if (roleError) {
-      console.error(`[middleware] Role query FAILED for user ${user.id} (${user.email}):`, roleError.message)
+      console.error(`[middleware] Role query FAILED for user ${user.id}:`, roleError.message)
     }
 
-    // CRITICAL: Fall back to user_metadata.role when DB query fails (e.g. RLS timing)
-    const userRole = userData?.role || user.user_metadata?.role || 'customer'
+    // DLD-699: DB role only. user_metadata is user-editable and must not drive routing.
+    // A failed or missing role read never falls back to a guessed dashboard.
+    const userRole = roleError ? null : resolveDashboardRole(userData?.role)
 
-    if (!userData?.role) {
-      console.error(`[middleware] DB role missing for user ${user.id}, using fallback: "${userRole}"`)
+    if (!userRole) {
+      console.error(`[middleware] DB role unavailable for user ${user.id}, showing retry page`)
+      return roleUnavailableResponse(request, response)
     }
 
-    const dashboardPath = roleToDashboardPath(userRole as string)
+    const dashboardPath = roleToDashboardPath(userRole)
 
     // Redirect /dashboard to role-specific dashboard
     if (pathname === '/dashboard' || pathname === '/dashboard/') {
@@ -134,15 +151,19 @@ export async function middleware(request: NextRequest) {
 
   // Redirect authenticated users away from auth pages
   if (user && (pathname === '/login' || pathname === '/signup')) {
-    const { data: userData } = await supabase
+    const { data: userData, error: roleError } = await supabase
       .from('users')
       .select('role')
       .eq('id', user.id)
       .single()
 
-    const userRole = userData?.role || user.user_metadata?.role || 'customer'
+    const userRole = roleError ? null : resolveDashboardRole(userData?.role)
+    if (!userRole) {
+      console.error(`[middleware] DB role unavailable for user ${user.id}, showing retry page`)
+      return roleUnavailableResponse(request, response)
+    }
     const url = request.nextUrl.clone()
-    url.pathname = roleToDashboardPath(userRole as string)
+    url.pathname = roleToDashboardPath(userRole)
     return NextResponse.redirect(url)
   }
 

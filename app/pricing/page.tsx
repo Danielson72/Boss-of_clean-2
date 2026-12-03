@@ -142,7 +142,7 @@ async function resolveAuthState(): Promise<PricingAuthState> {
     .eq('id', user.id)
     .single();
 
-  const role = userData?.role || user.user_metadata?.role || 'customer';
+  const role = userData?.role ?? 'customer';
   // The DB role for service pros is 'cleaner' (legacy name); 'admin' is treated as pro for billing UX.
   if (role === 'cleaner' || role === 'admin') return 'pro';
   return 'customer';
