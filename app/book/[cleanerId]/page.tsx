@@ -32,6 +32,11 @@ const PROPERTY_TYPES = [
   { value: 'other', label: 'Other' },
 ];
 
+// The API route is the enforcement boundary. This prevents customers from
+// entering booking details into a flow that cannot be completed while the
+// paid-unlock replacement is being built.
+const INSTANT_BOOKING_AVAILABLE = false;
+
 interface CleanerProfile {
   id: string;
   business_name: string;
@@ -117,8 +122,8 @@ export default function BookCleanerPage() {
 
       if (fetchError || !data) {
         setError('Cleaner not found');
-      } else if (!data.instant_booking) {
-        setError('This cleaner does not accept instant bookings');
+      } else if (!INSTANT_BOOKING_AVAILABLE || !data.instant_booking) {
+        setError('Instant booking is currently unavailable');
       } else {
         setCleaner(data);
       }
