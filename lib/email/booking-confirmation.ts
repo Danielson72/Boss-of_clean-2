@@ -6,7 +6,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, DEFAULT_FROM } from './resend';
+import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, DEFAULT_FROM, escapeHtml } from './resend';
 
 const logger = createLogger({ file: 'lib/email/booking-confirmation' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -34,25 +34,34 @@ export interface BookingConfirmationData {
  * Generate customer confirmation email HTML
  */
 export function generateCustomerConfirmationHtml(data: BookingConfirmationData): string {
+  const customerName = escapeHtml(data.customerName);
+  const businessName = escapeHtml(data.businessName);
+  const serviceType = escapeHtml(data.serviceType?.replace(/_/g, ' ') || 'service');
+  const propertyType = escapeHtml(data.propertyType);
+  const bookingDate = escapeHtml(data.bookingDate);
+  const startTime = escapeHtml(data.startTime);
+  const endTime = escapeHtml(data.endTime);
+  const address = escapeHtml(data.address);
+  const specialInstructions = data.specialInstructions ? escapeHtml(data.specialInstructions) : undefined;
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">Booking Confirmed!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.customerName}, your ${data.serviceType?.replace(/_/g, ' ') || 'service'} has been scheduled with <strong>${data.businessName}</strong>.
+      Hi ${customerName}, your ${serviceType} has been scheduled with <strong>${businessName}</strong>.
     </p>
 
     ${generateInfoBox([
-      { label: 'Service', value: data.serviceType.replace(/_/g, ' ') },
-      { label: 'Date', value: data.bookingDate },
-      { label: 'Time', value: `${data.startTime} - ${data.endTime}` },
-      { label: 'Address', value: data.address },
-      { label: 'Property', value: `${data.propertyType} (${data.bedrooms} bed, ${data.bathrooms} bath)` },
+      { label: 'Service', value: serviceType },
+      { label: 'Date', value: bookingDate },
+      { label: 'Time', value: `${startTime} - ${endTime}` },
+      { label: 'Address', value: address },
+      { label: 'Property', value: `${propertyType} (${data.bedrooms} bed, ${data.bathrooms} bath)` },
       { label: 'Estimated Price', value: `$${data.estimatedPrice}` },
     ])}
 
-    ${data.specialInstructions ? `
+    ${specialInstructions ? `
       <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #f59e0b;">
         <p style="margin: 0; font-weight: 600; color: #92400e;">Special Instructions:</p>
-        <p style="margin: 8px 0 0 0; color: #78350f;">${data.specialInstructions}</p>
+        <p style="margin: 8px 0 0 0; color: #78350f;">${specialInstructions}</p>
       </div>
     ` : ''}
 
@@ -70,35 +79,29 @@ export function generateCustomerConfirmationHtml(data: BookingConfirmationData):
  * Generate cleaner notification email HTML
  */
 export function generateCleanerNotificationHtml(data: BookingConfirmationData): string {
+  const serviceType = escapeHtml(data.serviceType.replace(/_/g, ' '));
+  const propertyType = escapeHtml(data.propertyType);
+  const bookingDate = escapeHtml(data.bookingDate);
+  const startTime = escapeHtml(data.startTime);
+  const endTime = escapeHtml(data.endTime);
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">New Booking!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Great news! <strong>${data.customerName}</strong> has booked your services.
+      A customer has booked your services. Their contact details and service address are released only after the required paid introduction.
     </p>
 
     ${generateInfoBox([
-      { label: 'Customer', value: data.customerName },
-      { label: 'Service', value: data.serviceType.replace(/_/g, ' ') },
-      { label: 'Date', value: data.bookingDate },
-      { label: 'Time', value: `${data.startTime} - ${data.endTime}` },
-      { label: 'Address', value: data.address },
-      { label: 'Property', value: `${data.propertyType} (${data.bedrooms} bed, ${data.bathrooms} bath)` },
+      { label: 'Service', value: serviceType },
+      { label: 'Date', value: bookingDate },
+      { label: 'Time', value: `${startTime} - ${endTime}` },
+      { label: 'Property', value: `${propertyType} (${data.bedrooms} bed, ${data.bathrooms} bath)` },
       { label: 'Estimated Hours', value: `${data.estimatedHours} hours` },
       { label: 'Estimated Price', value: `$${data.estimatedPrice}` },
     ])}
 
-    ${data.specialInstructions ? `
-      <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #f59e0b;">
-        <p style="margin: 0; font-weight: 600; color: #92400e;">Special Instructions:</p>
-        <p style="margin: 8px 0 0 0; color: #78350f;">${data.specialInstructions}</p>
-      </div>
-    ` : ''}
-
     ${generateButton('View Booking Details', `${BASE_URL}/dashboard/pro/bookings/${data.bookingId}`)}
 
-    <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">
-      Make sure to confirm with the customer and arrive on time. Great service leads to great reviews!
-    </p>
+    <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">Open the booking dashboard to manage the booking.</p>
   `;
 
   return wrapEmailTemplate(content);
@@ -113,7 +116,6 @@ export async function sendBookingConfirmationToCustomer(
   logger.info('Sending booking confirmation to customer', {
     function: 'sendBookingConfirmationToCustomer',
     bookingId: data.bookingId,
-    to: data.customerEmail,
   });
 
   const result = await sendResendEmail({
@@ -134,7 +136,6 @@ export async function sendBookingNotificationToCleaner(
   logger.info('Sending booking notification to cleaner', {
     function: 'sendBookingNotificationToCleaner',
     bookingId: data.bookingId,
-    to: data.cleanerEmail,
   });
 
   const result = await sendResendEmail({
