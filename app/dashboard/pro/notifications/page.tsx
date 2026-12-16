@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import PushToggle from '@/components/notifications/PushToggle'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/context/AuthContext'
 import { Card, CardContent } from '@/components/ui/card'
@@ -120,6 +121,9 @@ export default function NotificationsPage() {
 
   return (
     <div className="container mx-auto px-3 py-4 md:p-6 max-w-3xl">
+      <div className="mb-6">
+        <PushToggle />
+      </div>
       <div className="flex justify-between items-center mb-6">
         <div>
           <h1 className="text-2xl font-bold">Notifications</h1>
