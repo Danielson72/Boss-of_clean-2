@@ -89,6 +89,9 @@ export const viewport: Viewport = {
   themeColor: '#2563EB',
   width: 'device-width',
   initialScale: 1,
+  // Lets env(safe-area-inset-*) report real values, so bottom bars clear the
+  // iPhone home indicator when Boss of Clean runs as an installed app.
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({
@@ -107,6 +110,8 @@ export default function RootLayout({
           >
             Skip to main content
           </a>
+          {/* In page flow above the header (not an overlay), so it never hides the nav. */}
+          <InstallPrompt />
           <div className="min-h-screen flex flex-col">
             <Header />
             <main id="main-content" className="flex-grow" tabIndex={-1}>
@@ -115,7 +120,6 @@ export default function RootLayout({
             <Footer />
           </div>
           <Toaster />
-          <InstallPrompt />
           <StickyMobileCta />
           <BocAssistantLoader />
         </AuthProvider>

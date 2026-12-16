@@ -66,3 +66,14 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* iOS Safari zooms the page when a focused field's text is under 16px. Keep
+   every form field at 16px on phone widths. Unlayered + !important so it wins
+   over text-sm/text-xs utilities on inputs. */
+@media (max-width: 640px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
