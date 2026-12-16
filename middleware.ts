@@ -34,6 +34,13 @@ function roleUnavailableResponse(request: NextRequest, response: NextResponse): 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname
 
+  // The homepage is the same for every visitor (login state is rendered in the
+  // browser by AuthProvider) and is cached at Netlify's edge (next.config.js).
+  // Skipping the session refresh here keeps its response free of Set-Cookie,
+  // so one visitor's refreshed session can never be cached and served to
+  // another, and anonymous visits skip a Supabase round trip.
+  if (pathname === '/') return NextResponse.next()
+
   // --- Rate limiting for abuse-prone API routes ---
   if (pathname === '/api/reviews/create' && request.method === 'POST') {
     const ip = getClientIp(request)
@@ -178,6 +185,6 @@ export const config = {
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm|woff2|webmanifest)$).*)',
   ],
 }

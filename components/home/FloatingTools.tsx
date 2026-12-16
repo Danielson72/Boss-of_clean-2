@@ -85,9 +85,10 @@ export default function FloatingTools({ children, variant = 'default' }: Floatin
 
   return (
     <div className="relative overflow-hidden">
-      {/* Floating icons layer — behind content */}
+      {/* Floating icons layer — behind content. Desktop only: 10 always-running
+          animations per section cost phones frame time for a 4–10% opacity effect. */}
       <div
-        className="absolute inset-0 pointer-events-none motion-reduce:hidden"
+        className="absolute inset-0 pointer-events-none hidden sm:block motion-reduce:hidden"
         aria-hidden="true"
       >
         {icons.map((icon, i) => (
