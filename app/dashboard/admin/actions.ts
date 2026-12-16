@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createServiceRoleClient } from '@/lib/supabase/service-role'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/utils/logger'
 import { sendResendEmail, wrapEmailTemplate, generateButton } from '@/lib/email/resend'
@@ -485,4 +486,86 @@ export async function bulkApprovecleaners(cleanerIds: string[]): Promise<ActionR
       message: `Approved ${successCount} of ${cleanerIds.length} applications`
     }
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Message from Daniel: admin sends a note to one user or a whole audience.
+// Each recipient gets an in-app notification (type 'admin_message'); the
+// notifications_dispatch_push trigger (web push PR) also sends it to their
+// phone when they have phone notifications on.
+// ---------------------------------------------------------------------------
+
+export type AdminMessageAudience = 'pros' | 'customers' | 'everyone'
+
+export interface AdminMessageInput {
+  /** One recipient (users.id). Omit and pass audience for a broadcast. */
+  userId?: string
+  audience?: AdminMessageAudience
+  title: string
+  message: string
+  /** Optional same-site path to open, e.g. /dashboard/pro/leads. Defaults to /dashboard. */
+  actionUrl?: string
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export async function sendAdminMessage(input: AdminMessageInput): Promise<ActionResult & { sent?: number; message?: string }> {
+  const { isAdmin, userId: adminId, error: authError } = await verifyAdmin()
+  if (!isAdmin) return { success: false, error: authError }
+
+  const title = (input.title ?? '').trim()
+  const message = (input.message ?? '').trim()
+  const actionUrl = (input.actionUrl ?? '').trim() || '/dashboard'
+  if (!title || title.length > 80) return { success: false, error: 'Title is required (80 characters max).' }
+  if (!message || message.length > 500) return { success: false, error: 'Message is required (500 characters max).' }
+  if (!actionUrl.startsWith('/') || actionUrl.startsWith('//')) {
+    return { success: false, error: 'Link must be a page on this site, starting with /.' }
+  }
+
+  const admin = createServiceRoleClient()
+  let recipientIds: string[] = []
+
+  if (input.userId) {
+    if (!UUID_RE.test(input.userId)) return { success: false, error: 'Invalid user.' }
+    recipientIds = [input.userId]
+  } else if (input.audience) {
+    let q = admin.from('users').select('id')
+    if (input.audience === 'pros') q = q.eq('role', 'cleaner')
+    else if (input.audience === 'customers') q = q.eq('role', 'customer')
+    else q = q.in('role', ['cleaner', 'customer'])
+    const { data, error } = await q
+    if (error) {
+      logger.error('Admin message audience lookup failed', { function: 'sendAdminMessage' }, error)
+      return { success: false, error: 'Could not load recipients.' }
+    }
+    recipientIds = (data ?? []).map((r: { id: string }) => r.id).filter((id) => id !== adminId)
+  } else {
+    return { success: false, error: 'Choose a recipient or audience.' }
+  }
+
+  if (recipientIds.length === 0) return { success: false, error: 'No recipients found.' }
+
+  const rows = recipientIds.map((id) => ({
+    user_id: id,
+    type: 'admin_message',
+    title,
+    message,
+    action_url: actionUrl,
+  }))
+
+  // Insert in chunks so a large broadcast stays well under request limits.
+  let sent = 0
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200)
+    const { error } = await admin.from('notifications').insert(chunk)
+    if (error) {
+      logger.error('Admin message insert failed', { function: 'sendAdminMessage', sent }, error)
+      return { success: false, error: sent ? `Sent to ${sent}, then failed.` : 'Could not send.', sent }
+    }
+    sent += chunk.length
+  }
+
+  logger.info('Admin message sent', { function: 'sendAdminMessage', recipients: sent, broadcast: !input.userId })
+  return { success: true, message: `Sent to ${sent} ${sent === 1 ? 'person' : 'people'}.`, sent }
 }
