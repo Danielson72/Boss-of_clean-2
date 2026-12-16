@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { sendBookingConfirmationEmails } from '@/lib/email/booking-confirmation';
+import { isInstantBookingAllowed, INSTANT_BOOKING_UNAVAILABLE_ERROR } from '@/lib/bookings/instant-booking';
 import { createLogger } from '@/lib/utils/logger';
 import { notifyCustomerBookingConfirmed, sendSMSIfEnabled } from '@/lib/sms/notifications';
 
@@ -88,10 +89,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Cleaner not found' }, { status: 404 });
   }
 
-  if (!cleaner.instant_booking) {
+  // Direct bookings create a paid introduction without the lead-unlock flow.
+  // The pro flag is deliberately ignored so a client or database update cannot
+  // re-enable this retired flow before an approved replacement exists.
+  if (!isInstantBookingAllowed(cleaner.instant_booking)) {
     return NextResponse.json(
-      { error: 'This cleaner does not accept instant bookings' },
-      { status: 400 }
+      { error: INSTANT_BOOKING_UNAVAILABLE_ERROR },
+      { status: 410 }
     );
   }
 
