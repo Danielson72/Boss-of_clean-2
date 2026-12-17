@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, type SendEmailResult } from './resend';
+import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, type SendEmailResult } from './resend';
 
 const logger = createLogger({ file: 'lib/email/notifications' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -40,17 +40,17 @@ export interface QuoteConfirmationEmailData {
  * Generate new lead email HTML
  */
 export function generateNewLeadEmailHtml(data: NewLeadEmailData): string {
-  const service = data.serviceType?.replace(/_/g, ' ') || 'service';
+  const service = escapeHtml(data.serviceType?.replace(/_/g, ' ') || 'service');
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">New Lead Alert!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, a customer in your area is looking for ${service} services!
+      Hi ${escapeHtml(data.businessName)}, a customer in your area is looking for ${service} services!
     </p>
 
     ${generateInfoBox([
       { label: 'Service Type', value: service },
-      { label: 'Location', value: data.zipCode },
-      { label: 'Preferred Date', value: data.preferredDate || 'Flexible' },
+      { label: 'Location', value: escapeHtml(data.zipCode) },
+      { label: 'Preferred Date', value: escapeHtml(data.preferredDate || 'Flexible') },
     ])}
 
     ${generateButton('View Lead Details', `${BASE_URL}/dashboard/pro/quote-requests`)}
@@ -72,18 +72,18 @@ export function generateQuoteResponseEmailHtml(data: QuoteResponseEmailData): st
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">You've Received a Quote!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.customerName}, <strong>${data.businessName}</strong> has responded to your quote request.
+      Hi ${escapeHtml(data.customerName)}, <strong>${escapeHtml(data.businessName)}</strong> has responded to your quote request.
     </p>
 
     ${generateInfoBox([
       { label: 'Quoted Price', value: `$${data.quoteAmount}` },
-      { label: 'Availability', value: data.availabilityDate || 'Contact for details' },
+      { label: 'Availability', value: escapeHtml(data.availabilityDate || 'Contact for details') },
     ])}
 
     ${data.message ? `
       <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #FF5F1F;">
-        <p style="margin: 0; font-weight: 600; color: #374151;">Message from ${data.businessName}:</p>
-        <p style="margin: 8px 0 0 0; color: #4b5563; font-style: italic;">"${data.message}"</p>
+        <p style="margin: 0; font-weight: 600; color: #374151;">Message from ${escapeHtml(data.businessName)}:</p>
+        <p style="margin: 8px 0 0 0; color: #4b5563; font-style: italic;">"${escapeHtml(data.message)}"</p>
       </div>
     ` : ''}
 
@@ -104,7 +104,7 @@ export function generateQuoteConfirmationEmailHtml(data: QuoteConfirmationEmailD
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">Quote Request Submitted!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.customerName}, your quote request has been sent to <strong>${data.matchCount}</strong> pros in your area.
+      Hi ${escapeHtml(data.customerName)}, your quote request has been sent to <strong>${data.matchCount}</strong> pros in your area.
     </p>
 
     <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #10b981;">
@@ -147,7 +147,7 @@ export function generateQuoteAcceptedProEmailHtml(data: QuoteAcceptedProEmailDat
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">Your quote was accepted!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, a customer accepted your quote of <strong>$${data.quoteAmount}</strong>.
+      Hi ${escapeHtml(data.businessName)}, a customer accepted your quote of <strong>$${data.quoteAmount}</strong>.
     </p>
 
     <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #10b981;">
@@ -178,14 +178,14 @@ export function generateQuoteAcceptedCustomerEmailHtml(data: QuoteAcceptedCustom
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">You accepted a quote</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.customerName}, you accepted <strong>${data.businessName}</strong>'s quote of
+      Hi ${escapeHtml(data.customerName)}, you accepted <strong>${escapeHtml(data.businessName)}</strong>'s quote of
       <strong>$${data.quoteAmount}</strong>.
     </p>
 
     <div style="background: #FFF3EC; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #FF5F1F;">
       <p style="margin: 0; color: #9A3A12; font-size: 14px;">
         <strong>What happens next?</strong><br>
-        ${data.businessName} will receive your contact information and reach out to
+        ${escapeHtml(data.businessName)} will receive your contact information and reach out to
         arrange the details directly with you. You and the pro agree on scheduling,
         payment for the service, and any other terms between yourselves.
       </p>
@@ -223,7 +223,7 @@ export async function sendNewLeadEmailWithResult(data: NewLeadEmailData): Promis
 
   return sendResendEmail({
     to: data.to,
-    subject: `New ${data.serviceType?.replace(/_/g, ' ') || 'service'} lead in ${data.zipCode}!`,
+    subject: `New ${(data.serviceType?.replace(/_/g, ' ') || 'service').replace(/[\r\n]/g, '')} lead in ${data.zipCode.replace(/[\r\n]/g, '')}!`,
     html: generateNewLeadEmailHtml(data),
   });
 }
@@ -240,7 +240,7 @@ export async function sendQuoteResponseEmail(data: QuoteResponseEmailData): Prom
 
   const result = await sendResendEmail({
     to: data.to,
-    subject: `${data.businessName} sent you a quote!`,
+    subject: `${data.businessName.replace(/[\r\n]/g, '')} sent you a quote!`,
     html: generateQuoteResponseEmailHtml(data),
   });
 
@@ -296,7 +296,7 @@ export async function sendQuoteAcceptedCustomerEmail(data: QuoteAcceptedCustomer
 
   const result = await sendResendEmail({
     to: data.to,
-    subject: `You accepted ${data.businessName}'s quote`,
+    subject: `You accepted ${data.businessName.replace(/[\r\n]/g, '')}'s quote`,
     html: generateQuoteAcceptedCustomerEmailHtml(data),
   });
 
@@ -322,7 +322,7 @@ export async function sendQuoteMatchEmail(data: {
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">New Quote Request!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, a customer in <strong>${data.location}</strong> is requesting quotes for <strong>${data.serviceType.replace(/_/g, ' ')}</strong>.
+      Hi ${escapeHtml(data.businessName)}, a customer in <strong>${escapeHtml(data.location)}</strong> is requesting quotes for <strong>${escapeHtml(data.serviceType.replace(/_/g, ' '))}</strong>.
     </p>
 
     ${generateButton('View & Respond', `${BASE_URL}/dashboard/pro/quote-requests`)}

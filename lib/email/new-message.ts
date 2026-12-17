@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
+import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
 
 const logger = createLogger({ file: 'lib/email/new-message' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -25,16 +25,17 @@ export function generateNewMessageHtml(
   data: NewMessageEmailData,
   messagesUrl: string
 ): string {
+  const messagePreview = data.messagePreview.slice(0, 100);
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">New Message</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.recipientName}, you have a new message from
-      <strong>${data.senderName}</strong>.
+      Hi ${escapeHtml(data.recipientName)}, you have a new message from
+      <strong>${escapeHtml(data.senderName)}</strong>.
     </p>
 
     <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #FF5F1F;">
       <p style="color: #374151; font-size: 14px; margin: 0; font-style: italic;">
-        "${data.messagePreview}${data.messagePreview.length >= 100 ? '...' : ''}"
+        "${escapeHtml(messagePreview)}${data.messagePreview.length >= 100 ? '...' : ''}"
       </p>
     </div>
 
@@ -64,7 +65,7 @@ export async function sendNewMessageEmail(
 
   const result = await sendResendEmail({
     to: data.recipientEmail,
-    subject: `New message from ${data.senderName}`,
+    subject: `New message from ${data.senderName.replace(/[\r\n]/g, '')}`,
     html: generateNewMessageHtml(data, messagesUrl),
   });
 

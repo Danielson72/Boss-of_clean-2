@@ -170,7 +170,7 @@ export function escapeHtml(value: string | null | undefined): string {
 }
 
 /**
- * Generate an info box
+ * Generate an info box. Values must be HTML-escaped by the caller.
  */
 export function generateInfoBox(items: { label: string; value: string }[]): string {
   const rows = items

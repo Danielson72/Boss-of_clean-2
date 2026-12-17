@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, BILLING_FROM } from './resend';
+import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, BILLING_FROM } from './resend';
 
 const logger = createLogger({ file: 'lib/email/payment-failed' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -44,13 +44,13 @@ function generatePaymentFailedHtml(data: PaymentFailedEmailData): string {
   const content = `
     <h2 style="color: #dc2626; font-size: 24px; margin: 0 0 8px 0;">Payment Failed</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, we were unable to process your subscription payment.
+      Hi ${escapeHtml(data.businessName)}, we were unable to process your subscription payment.
     </p>
 
     ${generateInfoBox([
       { label: 'Attempt', value: `${data.attemptNumber} of ${data.maxAttempts}` },
-      { label: 'Invoice', value: data.invoiceId },
-      { label: 'Action Required By', value: formattedDate },
+      { label: 'Invoice', value: escapeHtml(data.invoiceId) },
+      { label: 'Action Required By', value: escapeHtml(formattedDate) },
     ])}
 
     <div style="background: #fef2f2; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #dc2626;">
@@ -83,7 +83,7 @@ function generateFinalWarningHtml(data: FinalWarningEmailData): string {
   const content = `
     <h2 style="color: #dc2626; font-size: 24px; margin: 0 0 8px 0;">URGENT: Subscription at Risk</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, this is your final notice before your subscription is downgraded.
+      Hi ${escapeHtml(data.businessName)}, this is your final notice before your subscription is downgraded.
     </p>
 
     <div style="background: #fef2f2; border-radius: 8px; padding: 20px; margin: 20px 0; border: 2px solid #dc2626;">
@@ -119,7 +119,7 @@ function generateDowngradeHtml(data: DowngradeEmailData): string {
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">Subscription Downgraded</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, your subscription has been downgraded from <strong>${data.previousTier}</strong> to <strong>Free</strong> due to payment issues.
+      Hi ${escapeHtml(data.businessName)}, your subscription has been downgraded from <strong>${escapeHtml(data.previousTier)}</strong> to <strong>Free</strong> due to payment issues.
     </p>
 
     <div style="background: #f3f4f6; border-radius: 8px; padding: 16px; margin: 20px 0;">
