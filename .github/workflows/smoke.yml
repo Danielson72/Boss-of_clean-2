@@ -1,0 +1,59 @@
+# Post-deploy smoke test (auto-merge loop, Open Brain 10b1b16a).
+# After each push to main, waits for the Netlify production deploy, then probes key URLs.
+# On failure, opens a revert PR labeled needs-daniel.
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: smoke-main
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Netlify production deploy
+        if: github.event_name == 'push'
+        run: sleep 420
+      - name: Probe key URLs
+        run: |
+          fail=0
+          for url in https://bossofclean.com https://bossofclean.com/search https://bossofclean.com/pricing; do
+            code=000
+            for i in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 30 "$url" || echo 000)
+              [ "$code" = 200 ] && break
+              sleep 30
+            done
+            echo "$url -> $code"
+            [ "$code" = 200 ] || fail=1
+          done
+          exit $fail
+      - uses: actions/checkout@v4
+        if: failure() && github.event_name == 'push'
+        with:
+          fetch-depth: 2
+      - name: Open revert PR
+        if: failure() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          br="revert/smoke-${SHA::7}"
+          git checkout -b "$br"
+          if git rev-parse -q --verify "${SHA}^2" >/dev/null; then git revert --no-edit -m 1 "$SHA"; else git revert --no-edit "$SHA"; fi
+          git push origin "$br"
+          gh pr create --base main --head "$br" --label needs-daniel \
+            --title "Revert ${SHA::7}: smoke test failed after deploy" \
+            --body "Smoke test failed after ${SHA} reached main. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Opened automatically; held for Daniel."
