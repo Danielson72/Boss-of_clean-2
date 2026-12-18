@@ -1,5 +1,5 @@
 import './globals.css';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 
 import { DM_Sans, Playfair_Display } from 'next/font/google';
 import { GoogleAnalytics } from '@next/third-parties/google';
@@ -43,15 +43,6 @@ export const metadata: Metadata = {
     apple: '/apple-touch-icon.png',
   },
   manifest: '/site.webmanifest',
-  themeColor: '#2563EB',
-  // On Next 13 these belong in metadata; the standalone viewport export is Next 14+.
-  // viewportFit lets env(safe-area-inset-*) report real values, so bottom bars clear
-  // the iPhone home indicator when Boss of Clean runs as an installed app.
-  viewport: {
-    width: 'device-width',
-    initialScale: 1,
-    viewportFit: 'cover',
-  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
@@ -93,6 +84,12 @@ export const metadata: Metadata = {
 // before the Netlify env var is set. This ID belongs to bossofclean.com only —
 // never reuse a sibling brand's measurement ID here.
 const GA_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-C50MQ6QYXF';
+
+export const viewport: Viewport = {
+  themeColor: '#2563EB',
+  width: 'device-width',
+  initialScale: 1,
+};
 
 export default function RootLayout({
   children,
