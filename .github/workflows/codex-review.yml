@@ -1,0 +1,57 @@
+name: Codex verdict gate
+
+# Sets the required commit status "codex-review" on a PR's head commit.
+# Codex posts a PR comment whose first line is one of:
+#   codex-review: APPROVE <full head sha>
+#   codex-review: REQUEST_CHANGES <full head sha>
+# The status passes only when the newest verdict for the current head is APPROVE
+# and the PR is not labelled needs-daniel. Removing that label is Daniel's release.
+# A new push has no verdict, so it goes back to pending.
+# Never name a job "codex-review": its own result would satisfy the required check.
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  issues: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: codex-verdict-${{ github.event.issue.number || github.event.pull_request.number }}
+
+jobs:
+  evaluate-verdict:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request &&
+       github.event.comment.user.login == github.repository_owner &&
+       startsWith(github.event.comment.body, 'codex-review:'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # No checkout: PR code is never run here.
+      - name: Set codex-review status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/pulls/$PR")
+          sha=$(jq -r '.head.sha' <<<"$pr")
+          held=$(jq -r 'any(.labels[]; .name == "needs-daniel")' <<<"$pr")
+          verdict=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" | jq -rs --arg owner "$OWNER" --arg sha "$sha" '
+            [ add[] | select(.user.login == $owner) | .body | split("\n")[0] | rtrimstr("\r")
+              | capture("^codex-review: (?<v>APPROVE|REQUEST_CHANGES) (?<s>[0-9a-f]{40})\\s*$")
+              | select(.s == $sha) | .v ] | last // "NONE"')
+          if [ "$held" = true ]; then state=failure; text="Held: needs-daniel label is on"
+          elif [ "$verdict" = APPROVE ]; then state=success; text="Codex approved this commit"
+          elif [ "$verdict" = REQUEST_CHANGES ]; then state=failure; text="Codex requested changes"
+          else state=pending; text="Waiting for a Codex verdict on this commit"; fi
+          echo "PR #$PR $sha held=$held verdict=$verdict -> $state"
+          gh api -X POST "repos/$REPO/statuses/$sha" -f state="$state" -f context=codex-review -f description="$text" >/dev/null
