@@ -15,15 +15,12 @@ on:
   issue_comment:
     types: [created, edited, deleted]
   pull_request_target:
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, labeled, unlabeled, closed]
 
 permissions:
   issues: read
   pull-requests: read
   statuses: write
-
-concurrency:
-  group: codex-verdict-${{ github.event.issue.number || github.event.pull_request.number }}
 
 jobs:
   evaluate-verdict:
@@ -41,23 +38,25 @@ jobs:
           REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
           PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+          OLD_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          sha=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.state == "open") | .head.sha')
-          if [ -z "$sha" ]; then echo "PR #$PR is not open"; exit 0; fi
 
+          post() { gh api -X POST "repos/$REPO/statuses/$1" -f state="$2" -f context=codex-review -f description="$3" >/dev/null; }
+
+          # One word for a commit, across every open PR whose head it is.
+          # Reads need "|| return 1": set -e is off inside $(...).
           evaluate() {
-            local prs n held verdict result=success
+            local sha=$1 prs n held verdict result=success
             prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" | jq -rs --arg sha "$sha" '
-              add[] | select(.head.sha == $sha) | "\(.number) \(any(.labels[]; .name == "needs-daniel"))"')
-            # This PR must be in the list; if it is not, the head just moved and a newer run handles it.
-            grep -q "^$PR " <<<"$prs" || { echo pending; return; }
+              add[] | select(.head.sha == $sha) | "\(.number) \(any(.labels[]; .name == "needs-daniel"))"') || return 1
+            if [ -z "$prs" ]; then echo unused; return; fi
             while read -r n held; do
               if [ "$held" = true ]; then echo held; return; fi
               verdict=$(gh api --paginate "repos/$REPO/issues/$n/comments?per_page=100" | jq -rs --arg owner "$OWNER" --arg sha "$sha" '
                 [ add[] | select(.user.login == $owner) | .body | split("\n")[0] | rtrimstr("\r")
                   | capture("^codex-review: (?<v>APPROVE|REQUEST_CHANGES) (?<s>[0-9a-f]{40})\\s*$")
-                  | select(.s == $sha) | .v ] | last // "NONE"')
+                  | select(.s == $sha) | .v ] | last // "NONE"') || return 1
               case "$verdict" in
                 APPROVE) ;;
                 REQUEST_CHANGES) result=changes ;;
@@ -67,19 +66,26 @@ jobs:
             echo "$result"
           }
 
-          # Post, then check again: a label or comment may have changed meanwhile.
-          posted=""
-          for _ in 1 2 3 4 5; do
-            result=$(evaluate)
-            if [ "$result" = "$posted" ]; then exit 0; fi
-            case "$result" in
-              success) state=success; text="Codex approved this commit" ;;
-              held)    state=failure; text="Held: needs-daniel label is on" ;;
-              changes) state=failure; text="Codex requested changes" ;;
-              *)       state=pending; text="Waiting for a Codex verdict on this commit" ;;
-            esac
-            echo "PR #$PR $sha -> $result"
-            gh api -X POST "repos/$REPO/statuses/$sha" -f state="$state" -f context=codex-review -f description="$text" >/dev/null
-            posted=$result
+          # If anything fails, the commit being checked must not keep an old pass.
+          current=""
+          trap 'if [ $? -ne 0 ] && [ -n "$current" ]; then post "$current" error "Could not read the verdict; re-run the workflow"; fi' EXIT
+
+          head_sha=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          # After a push, the old head may still be another PR's head.
+          for current in "$head_sha" ${OLD_SHA:+"$OLD_SHA"}; do
+            posted=""
+            # Post, then check again: a label or comment may have changed meanwhile.
+            for try in 1 2 3 4 5 6; do
+              result=$(evaluate "$current")
+              if [ "$result" = unused ] || [ "$result" = "$posted" ]; then break; fi
+              if [ "$try" = 6 ]; then echo "State kept changing"; exit 1; fi
+              echo "$current -> $result"
+              case "$result" in
+                success) post "$current" success "Codex approved this commit" ;;
+                held)    post "$current" failure "Held: needs-daniel label is on" ;;
+                changes) post "$current" failure "Codex requested changes" ;;
+                *)       post "$current" pending "Waiting for a Codex verdict on this commit" ;;
+              esac
+              posted=$result
+            done
           done
-          echo "State kept changing"; exit 1
