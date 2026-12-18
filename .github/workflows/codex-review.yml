@@ -12,6 +12,10 @@ name: Codex verdict gate
 # Never name a job "codex-review": its own result would satisfy the required check.
 
 on:
+  # Catches anything an event missed or a run that could not read GitHub.
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
   issue_comment:
     types: [created, edited, deleted]
   pull_request_target:
@@ -25,7 +29,7 @@ permissions:
 jobs:
   evaluate-verdict:
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name != 'issue_comment' ||
       (github.event.issue.pull_request &&
        github.event.comment.user.login == github.repository_owner)
     runs-on: ubuntu-latest
@@ -38,6 +42,7 @@ jobs:
           REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
           PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           OLD_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
@@ -66,26 +71,34 @@ jobs:
             echo "$result"
           }
 
-          # If anything fails, the commit being checked must not keep an old pass.
-          current=""
-          trap 'if [ $? -ne 0 ] && [ -n "$current" ]; then post "$current" error "Could not read the verdict; re-run the workflow"; fi' EXIT
+          # Pull request events carry the head; comments need a lookup; a sweep takes every open head.
+          if [ -n "$HEAD_SHA" ]; then
+            shas="$HEAD_SHA $OLD_SHA" # after a push, the old head may still be another PR's head
+          elif [ -n "$PR" ]; then
+            shas=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          else
+            shas=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].head.sha' | sort -u)
+          fi
 
-          head_sha=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
-          # After a push, the old head may still be another PR's head.
-          for current in "$head_sha" ${OLD_SHA:+"$OLD_SHA"}; do
+          failed=0
+          for sha in $shas; do
             posted=""
             # Post, then check again: a label or comment may have changed meanwhile.
             for try in 1 2 3 4 5 6; do
-              result=$(evaluate "$current")
+              # A failed read must not leave an old pass in place.
+              if [ "$try" = 6 ] || ! result=$(evaluate "$sha"); then
+                failed=1; post "$sha" error "Could not read the verdict; re-run the workflow" || true; break
+              fi
               if [ "$result" = unused ] || [ "$result" = "$posted" ]; then break; fi
-              if [ "$try" = 6 ]; then echo "State kept changing"; exit 1; fi
-              echo "$current -> $result"
+              echo "$sha -> $result"
               case "$result" in
-                success) post "$current" success "Codex approved this commit" ;;
-                held)    post "$current" failure "Held: needs-daniel label is on" ;;
-                changes) post "$current" failure "Codex requested changes" ;;
-                *)       post "$current" pending "Waiting for a Codex verdict on this commit" ;;
+                success) args=(success "Codex approved this commit") ;;
+                held)    args=(failure "Held: needs-daniel label is on") ;;
+                changes) args=(failure "Codex requested changes") ;;
+                *)       args=(pending "Waiting for a Codex verdict on this commit") ;;
               esac
+              post "$sha" "${args[@]}" || { failed=1; break; }
               posted=$result
             done
           done
+          exit "$failed"
