@@ -169,6 +169,11 @@ export function escapeHtml(value: string | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Remove line breaks from values used in email headers. */
+export function stripHeaderNewlines(value: string | null | undefined): string {
+  return String(value ?? '').replace(/[\r\n]/g, '');
+}
+
 /**
  * Generate an info box
  */
