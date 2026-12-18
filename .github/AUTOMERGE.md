@@ -11,7 +11,7 @@ Source: Open Brain 10b1b16a (Dec 17, 2026). Claude Code builds, Codex reviews, G
 | `sabbath-freeze` | Fails from Friday sunset to Saturday sunset (Orlando time) |
 | Netlify deploy preview | The build, with real env vars (ACL, BOC, SOTSVC) |
 
-After merge, `smoke.yml` probes the live site and opens a revert PR (`needs-daniel`) if it fails.
+After merge, `smoke.yml` probes the live site and pushes a revert branch and opens a `needs-daniel` issue linking it if it fails.
 
 ## For agents
 1. Work on a feature branch. Open the PR with tests, then turn on auto-merge: `gh pr merge <n> --auto --squash`.
