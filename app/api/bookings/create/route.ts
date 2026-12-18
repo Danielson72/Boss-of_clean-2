@@ -4,6 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { sendBookingConfirmationEmails } from '@/lib/email/booking-confirmation';
 import { createLogger } from '@/lib/utils/logger';
 import { notifyCustomerBookingConfirmed, sendSMSIfEnabled } from '@/lib/sms/notifications';
+import { canCreateInstantBooking } from '@/lib/bookings/instant-booking';
 
 const logger = createLogger({ file: 'api/bookings/create/route' });
 
@@ -58,6 +59,16 @@ export async function POST(request: NextRequest) {
     estimatedHours,
   } = body;
 
+  // Do not allow a client to turn a directory flag into an unpaid contact
+  // release. This remains server-side even though the UI can still display a
+  // pro's historic instant-booking preference.
+  if (!canCreateInstantBooking(false)) {
+    return NextResponse.json(
+      { error: 'Instant bookings are currently unavailable. Please request a quote instead.' },
+      { status: 410 }
+    );
+  }
+
   // Validate required fields
   if (
     !cleanerId ||
@@ -88,10 +99,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Cleaner not found' }, { status: 404 });
   }
 
-  if (!cleaner.instant_booking) {
+  if (!canCreateInstantBooking(cleaner.instant_booking)) {
     return NextResponse.json(
-      { error: 'This cleaner does not accept instant bookings' },
-      { status: 400 }
+      { error: 'Instant bookings are currently unavailable. Please request a quote instead.' },
+      { status: 410 }
     );
   }
 
