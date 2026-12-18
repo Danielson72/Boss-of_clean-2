@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, ALERTS_FROM, BILLING_FROM } from './resend';
+import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, ALERTS_FROM, BILLING_FROM, stripHeaderNewlines } from './resend';
 
 const logger = createLogger({ file: 'lib/email/dispute-notification' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -181,7 +181,7 @@ export async function sendDisputeAdminAlert(data: DisputeAdminAlertData): Promis
 
   const result = await sendResendEmail({
     to: ADMIN_EMAIL,
-    subject: `ALERT: Stripe Dispute - ${data.cleanerName} ($${amountFormatted})`,
+    subject: `ALERT: Stripe Dispute - ${stripHeaderNewlines(data.cleanerName)} ($${amountFormatted})`,
     html: generateAdminAlertHtml(data),
     from: ALERTS_FROM,
   });

@@ -3,7 +3,8 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { createLogger } from '@/lib/utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateInfoBox, ALERTS_FROM } from '@/lib/email/resend';
+import { sendResendEmail, ALERTS_FROM, escapeHtml } from '@/lib/email/resend';
+import { contactAdminEmailSubject, generateContactAdminEmailHtml, getContactSubjectLabel } from '@/lib/email/admin-notification-templates';
 
 const logger = createLogger({ file: 'api/contact/route' });
 
@@ -44,33 +45,11 @@ export async function POST(request: NextRequest) {
     logger.info('Contact submission saved', { function: 'POST', email, subject });
 
     // 2. Send notification email to admin (non-blocking — DB save already succeeded)
-    const subjectLabels: Record<string, string> = {
-      general: 'General Inquiry',
-      list_business: 'List My Business',
-      customer_support: 'Customer Support',
-      partnership: 'Partnership',
-      other: 'Other',
-    };
-
     try {
-      const emailContent = `
-        <h2 style="color: #111827; font-size: 20px; margin: 0 0 16px 0;">New Contact Form Submission</h2>
-        ${generateInfoBox([
-          { label: 'Name', value: name },
-          { label: 'Email', value: email },
-          ...(body.phone ? [{ label: 'Phone', value: body.phone }] : []),
-          { label: 'Subject', value: subjectLabels[subject] || subject },
-        ])}
-        <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 20px 0;">
-          <p style="margin: 0 0 8px 0; font-weight: 600; color: #374151;">Message:</p>
-          <p style="margin: 0; color: #4b5563; white-space: pre-wrap;">${message}</p>
-        </div>
-      `;
-
       await sendResendEmail({
         to: ADMIN_EMAIL,
-        subject: `[Contact Form] ${subjectLabels[subject] || subject} — ${name}`,
-        html: wrapEmailTemplate(emailContent),
+        subject: contactAdminEmailSubject(subject, name),
+        html: generateContactAdminEmailHtml({ name, email, phone: body.phone, subject, message }),
         replyTo: email,
         from: ALERTS_FROM,
       });
@@ -101,7 +80,7 @@ export async function POST(request: NextRequest) {
               </p>
               <p style="color: #374151; font-size: 14px; font-weight: 600; margin: 0 0 12px 0;">Here's a summary of what you sent us:</p>
               <div style="background: #f9fafb; border-left: 4px solid #FF5F1F; border-radius: 0 8px 8px 0; padding: 16px; margin: 0 0 24px 0;">
-                <p style="margin: 0 0 8px 0; color: #6b7280; font-size: 13px;"><strong>Subject:</strong> ${subjectLabels[subject] || subject}</p>
+                <p style="margin: 0 0 8px 0; color: #6b7280; font-size: 13px;"><strong>Subject:</strong> ${escapeHtml(getContactSubjectLabel(subject))}</p>
                 <p style="margin: 0; color: #6b7280; font-size: 13px;"><strong>Message:</strong></p>
                 <p style="margin: 8px 0 0 0; color: #374151; font-size: 14px; white-space: pre-wrap;">${message}</p>
               </div>
