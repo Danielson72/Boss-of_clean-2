@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react'
 import Image from 'next/image'
+import { usePathname } from 'next/navigation'
 import { X, Send } from 'lucide-react'
 
 interface Message {
@@ -23,7 +24,13 @@ const BOSS_ORANGE = '#FF5F1F'
 // NEXT_PUBLIC_DAVID_ENABLED=true is set (requires OPENROUTER_API_KEY too).
 const DAVID_ENABLED = process.env.NEXT_PUBLIC_DAVID_ENABLED === 'true'
 
+// On phones the floating button sits over form fields and the message Send
+// button on these pages, so it's hidden there below the md breakpoint.
+const PHONE_HIDDEN_PREFIXES = ['/login', '/signup', '/auth', '/quote-request', '/forgot-password', '/dashboard/messages/']
+
 export default function BocAssistant() {
+  const pathname = usePathname()
+  const hideOnPhone = PHONE_HIDDEN_PREFIXES.some((p) => pathname?.startsWith(p))
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE])
   const [input, setInput] = useState('')
@@ -127,8 +134,8 @@ export default function BocAssistant() {
       <button
         onClick={() => setOpen(o => !o)}
         aria-label="Open Boss of Clean chat assistant"
-        style={{ backgroundColor: BOSS_ORANGE }}
-        className="fixed bottom-6 right-6 z-50 w-16 h-16 rounded-full shadow-lg flex items-center justify-center hover:scale-105 transition-transform focus:outline-none focus:ring-4 focus:ring-orange-300"
+        style={{ backgroundColor: BOSS_ORANGE, marginBottom: 'env(safe-area-inset-bottom)' }}
+        className={`${hideOnPhone && !open ? 'hidden md:flex' : 'flex'} fixed bottom-6 right-6 z-50 w-16 h-16 rounded-full shadow-lg items-center justify-center hover:scale-105 transition-transform focus:outline-none focus:ring-4 focus:ring-orange-300`}
       >
         {open ? (
           <X className="w-6 h-6 text-white" />
