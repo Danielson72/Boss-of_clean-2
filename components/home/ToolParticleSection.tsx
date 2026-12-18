@@ -188,8 +188,11 @@ export default function ToolParticleSection() {
   const sectionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    // Respect prefers-reduced-motion
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Respect prefers-reduced-motion. Phones also get the single static frame:
+    // the 8s O(n²) canvas loop is the heaviest main-thread work on the page.
+    const prefersReduced =
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.matchMedia('(max-width: 600px)').matches;
 
     const canvas = canvasRef.current;
     const section = sectionRef.current;
@@ -214,12 +217,13 @@ export default function ToolParticleSection() {
       return () => window.removeEventListener('resize', resize);
     }
 
-    let animId: number;
+    let animId = 0;
+    let observer: IntersectionObserver | null = null;
     // Run the ambience for a fixed window, then settle on the last frame.
     // An endless rAF loop keeps the page permanently "busy" (breaks
     // headless captures / burns battery) for a decorative background.
     const SETTLE_AFTER_MS = 8000;
-    const startedAt = performance.now();
+    let startedAt = 0;
 
     const animate = () => {
       if (performance.now() - startedAt > SETTLE_AFTER_MS) return; // settle
@@ -286,10 +290,30 @@ export default function ToolParticleSection() {
       animId = requestAnimationFrame(animate);
     };
 
-    animate();
+    // Start only when the section scrolls into view (it is below the fold), so
+    // the animation never runs during page load.
+    const start = () => {
+      startedAt = performance.now();
+      animate();
+    };
+    if ('IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            observer?.disconnect();
+            start();
+          }
+        },
+        { rootMargin: '100px' }
+      );
+      observer.observe(section);
+    } else {
+      start();
+    }
 
     return () => {
       window.removeEventListener('resize', resize);
+      observer?.disconnect();
       cancelAnimationFrame(animId);
     };
   }, []);

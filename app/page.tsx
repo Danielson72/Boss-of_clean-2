@@ -2,17 +2,15 @@ import type { Metadata } from 'next';
 import { HomePageStructuredData } from '@/components/seo';
 import { getPublicCategories } from '@/lib/services/public-categories';
 import ScrollWorldHero from '@/components/home/ScrollWorldHero';
-import {
-  ServiceCategories,
-  HowItWorks,
-  ValueProposition,
-  GrowthSection,
-  TestimonialSection,
-  ForProfessionals,
-  TrustSection,
-  FloatingTools,
-  ToolParticleSection,
-} from '@/components/home';
+import ServiceCategories from '@/components/home/ServiceCategories';
+import HowItWorks from '@/components/home/HowItWorks';
+import ValueProposition from '@/components/home/ValueProposition';
+import GrowthSection from '@/components/home/GrowthSection';
+import TestimonialSection from '@/components/home/TestimonialSection';
+import ForProfessionals from '@/components/home/ForProfessionals';
+import TrustSection from '@/components/home/TrustSection';
+import FloatingTools from '@/components/home/FloatingTools';
+import ToolParticleSection from '@/components/home/ToolParticleSection';
 
 export const metadata: Metadata = {
   title: "Boss of Clean \u2014 Florida's Pro Service Marketplace",

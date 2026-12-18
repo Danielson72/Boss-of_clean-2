@@ -5,18 +5,31 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Search, MapPin, ArrowRight } from 'lucide-react';
 
-// Autoplay cinematic hero. On load the five Higgsfield clips play themselves in
-// order (aerial → interior → backyard → business → office), crossfading, and
-// FREEZE on the office Boss with the payoff overlay — no scroll required, no
-// loop. A same-origin poster paints first (fast LCP); the muted video starts
-// after. Assets live on the Netlify assets CDN (byte-range 206), not committed.
+// Autoplay cinematic hero.
+//
+// Desktop: the five Higgsfield clips play in order (aerial → interior →
+// backyard → business → office), crossfading, and FREEZE on the office Boss
+// with the payoff overlay — no scroll required, no loop. Assets live on the
+// Netlify assets CDN (byte-range 206), not committed.
+//
+// Phones (≤600px): ONE clip only — the office Boss, re-encoded to ~150 KB and
+// served same-origin from /videos. A matching still paints first (LCP) and the
+// clip starts only after the page has fully loaded and the main thread is
+// idle, so it never competes with first paint. Data Saver gets the still only.
+//
+// No <video> is rendered until the device mode is known on the client, so a
+// phone never starts downloading a desktop clip from the server HTML.
 //
 // Legal: neutral marketplace — no vetted/verified/guarantee language; the
 // commercial scene is "Every business" (never commercial *cleaning*, Coverall).
 
 const ASSETS = 'https://boc-scroll-assets.netlify.app/scrollworld';
-const POSTER_1 = '/images/boc-scroll-poster-1.jpg'; // same-origin LCP poster (scene 1)
+const POSTER_1 = '/images/boc-scroll-poster-1.jpg'; // desktop LCP poster (scene 1)
+const POSTER_1_WEBP = '/images/boc-scroll-poster-1.webp';
+const MOBILE_STILL = '/images/boc-hero-office-m.webp'; // phone LCP poster = first frame of MOBILE_CLIP
+const MOBILE_CLIP = '/videos/boc-hero-office-m.mp4';
 const OFFICE_STILL = '/images/ceo-cat-hero.png'; // same-origin reduced-motion poster (scene 5)
+const MOBILE_MQ = '(max-width: 600px)';
 
 const KEYS = [
   'boc-scene-1-aerial',
@@ -28,29 +41,65 @@ const KEYS = [
 const N = KEYS.length;
 const HOLD_MS = 3400; // dwell per non-final scene → ~13.6s + final clip ≈ 18s total
 
+type Mode = 'pending' | 'desktop' | 'mobile' | 'still';
+
+function saveDataOn(): boolean {
+  const c = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
+  return c?.saveData === true;
+}
+
+// Resolve after window 'load' and then the next idle period (with a cap), so
+// the hero video never competes with first paint or hydration.
+function afterLoadAndIdle(cb: () => void): () => void {
+  let cancelled = false;
+  let idleId: number | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const w = window as unknown as {
+    requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  const run = () => {
+    if (cancelled) return;
+    if (w.requestIdleCallback) idleId = w.requestIdleCallback(() => !cancelled && cb(), { timeout: 2000 });
+    else timeoutId = setTimeout(() => !cancelled && cb(), 300);
+  };
+  if (document.readyState === 'complete') run();
+  else window.addEventListener('load', run, { once: true });
+  return () => {
+    cancelled = true;
+    window.removeEventListener('load', run);
+    if (idleId !== null) w.cancelIdleCallback?.(idleId);
+    if (timeoutId) clearTimeout(timeoutId);
+  };
+}
+
 export default function ScrollWorldHero({ services }: { services: string[] }) {
   const router = useRouter();
   const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [reduced, setReduced] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [mode, setMode] = useState<Mode>('pending');
+  const isMobile = mode === 'mobile';
   const [active, setActive] = useState(0);
   const [started, setStarted] = useState(false); // first video frame painted → fade poster
-  const [ended, setEnded] = useState(false); // frozen on scene 5 + payoff
+  const [ended, setEnded] = useState(false); // frozen on the final scene + payoff
+  const [mobileSrc, setMobileSrc] = useState<string | null>(null); // set only after load+idle
 
   const [serviceType, setServiceType] = useState('');
   const [zip, setZip] = useState('');
   const options = services && services.length > 0 ? services : [];
 
-  const srcFor = useCallback((key: string) => `${ASSETS}/${key}${isMobile ? '-m' : ''}.mp4`, [isMobile]);
+  const srcFor = useCallback((key: string) => `${ASSETS}/${key}.mp4`, []);
 
   useEffect(() => {
     const mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const mqMobile = window.matchMedia('(max-width: 600px)');
+    const mqMobile = window.matchMedia(MOBILE_MQ);
     const sync = () => {
       setReduced(mqReduce.matches);
-      setIsMobile(mqMobile.matches);
+      if (mqReduce.matches) setMode('still');
+      else if (mqMobile.matches) setMode(saveDataOn() ? 'still' : 'mobile');
+      else setMode('desktop');
     };
     sync();
     mqReduce.addEventListener('change', sync);
@@ -61,10 +110,41 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
     };
   }, []);
 
+  // Phones: attach the single compressed clip only once the page is loaded
+  // and idle, play it once, then hold on its last frame with the payoff.
+  useEffect(() => {
+    if (mode !== 'mobile') return;
+    return afterLoadAndIdle(() => setMobileSrc(MOBILE_CLIP));
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== 'mobile' || !mobileSrc) return;
+    const v = videoRefs.current[0];
+    if (!v) return;
+    const hold = () => {
+      try {
+        v.pause();
+        if (v.duration) v.currentTime = Math.max(0, v.duration - 0.05);
+      } catch {
+        /* ignore */
+      }
+      setEnded(true);
+    };
+    v.addEventListener('ended', hold, { once: true });
+    const p = v.play();
+    if (p && typeof p.then === 'function') p.then(() => setStarted(true)).catch(() => setEnded(true));
+    return () => v.removeEventListener('ended', hold);
+  }, [mode, mobileSrc]);
+
   const finish = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
-    setActive(N - 1);
     setEnded(true);
+    if (isMobile) {
+      // Phones: stop the single clip where it is; the still/frame stays under the payoff.
+      videoRefs.current[0]?.pause();
+      return;
+    }
+    setActive(N - 1);
     const v = videoRefs.current[N - 1];
     if (v) {
       v.preload = 'auto';
@@ -82,11 +162,11 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
       if (p && typeof p.then === 'function') p.then(() => setStarted(true)).catch(settle);
       v.addEventListener('loadeddata', () => setStarted(true), { once: true });
     }
-  }, []);
+  }, [isMobile]);
 
-  // Drive the cinematic (skipped entirely under reduced-motion).
+  // Drive the desktop cinematic (phones and reduced-motion handled above).
   useEffect(() => {
-    if (reduced) return;
+    if (mode !== 'desktop') return;
     let cancelled = false;
 
     const play = (i: number) => {
@@ -134,8 +214,7 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
       if (timer.current) clearTimeout(timer.current);
       cancelAnimationFrame(raf);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduced, isMobile]);
+  }, [mode]);
 
   const skip = () => {
     finish();
@@ -150,11 +229,11 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
     router.push(`/search?${params.toString()}`);
   };
 
-  const showPayoff = ended || reduced;
+  const showPayoff = ended || mode === 'still';
 
   return (
     <section className="relative bg-brand-dark overflow-hidden" aria-label="Boss of Clean">
-      <link rel="preconnect" href={ASSETS} crossOrigin="" />
+      {mode === 'desktop' && <link rel="preconnect" href={ASSETS} crossOrigin="" />}
 
       {/* SEO / no-JS mirror */}
       <div className="sr-only" data-sw-seo>
@@ -228,18 +307,53 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
           <div className="relative rounded-2xl overflow-hidden border-[3px] border-brand-gold/70 shadow-[0_0_20px_rgba(200,163,95,0.4),0_8px_32px_rgba(0,0,0,0.35)]">
             <div className="absolute inset-0 rounded-2xl border border-brand-gold/20 pointer-events-none z-30" />
             <div className="relative aspect-[3/4] bg-brand-navy">
-              {/* Same-origin poster — first paint (LCP). Scene 5 still under reduced-motion. */}
-              <Image
-                src={reduced ? OFFICE_STILL : POSTER_1}
-                alt="Boss of Clean CEO cat with the Orlando skyline"
-                fill
-                sizes="380px"
-                className="object-cover transition-opacity duration-500"
-                style={{ opacity: !reduced && started ? 0 : 1 }}
-                priority
-              />
+              {/* Same-origin poster — first paint (LCP). Phones get the office still that
+                  matches their clip; desktop gets scene 1. Chosen by media query in the
+                  server HTML, so the right image starts downloading before hydration. */}
+              {reduced ? (
+                <Image
+                  src={OFFICE_STILL}
+                  alt="Boss of Clean CEO cat with the Orlando skyline"
+                  fill
+                  sizes="(max-width: 600px) 288px, 380px"
+                  className="object-cover"
+                  priority
+                />
+              ) : (
+                <picture>
+                  <source media={MOBILE_MQ} srcSet={MOBILE_STILL} type="image/webp" />
+                  <source srcSet={POSTER_1_WEBP} type="image/webp" />
+                  <img
+                    src={POSTER_1}
+                    alt="Boss of Clean CEO cat with the Orlando skyline"
+                    width={540}
+                    height={960}
+                    decoding="async"
+                    {...{ fetchpriority: 'high' }}
+                    className="absolute inset-0 w-full h-full object-cover transition-opacity duration-500"
+                    style={{ opacity: started ? 0 : 1 }}
+                  />
+                </picture>
+              )}
 
-              {!reduced &&
+              {mode === 'mobile' && (
+                <video
+                  ref={(el) => {
+                    videoRefs.current[0] = el;
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover"
+                  src={mobileSrc ?? undefined}
+                  poster={MOBILE_STILL}
+                  muted
+                  playsInline
+                  preload="none"
+                  aria-hidden="true"
+                  // non-standard attribute, required for older iOS inline playback
+                  webkit-playsinline="true"
+                />
+              )}
+
+              {mode === 'desktop' &&
                 KEYS.map((key, i) => (
                   <video
                     key={key}
@@ -252,7 +366,7 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
                     muted
                     playsInline
                     preload={i === 0 ? 'auto' : 'none'}
-                    // @ts-expect-error non-standard but required for older iOS
+                    // non-standard attribute, required for older iOS inline playback
                     webkit-playsinline="true"
                   />
                 ))}
@@ -277,7 +391,7 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
               </div>
 
               {/* Skip intro — subtle, only during the cinematic */}
-              {!reduced && !ended && (
+              {(mode === 'desktop' || mode === 'mobile') && !ended && (
                 <button
                   type="button"
                   onClick={skip}
