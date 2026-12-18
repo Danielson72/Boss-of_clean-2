@@ -1,0 +1,57 @@
+# Sabbath merge freeze (auto-merge loop, Open Brain 10b1b16a).
+# Posts commit status "sabbath-freeze" on every open PR head:
+#   failure from Friday sunset to Saturday sunset (Orlando, America/New_York), success otherwise.
+# Runs from MAIN (pull_request_target + schedule). Schedules can lag a few minutes.
+name: sabbath-freeze
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '*/10 20-23 * * 5,6'   # Fri/Sat 20:00-23:59 UTC (sunset band)
+    - cron: '*/10 0-1 * * 6,0'     # Sat/Sun 00:00-01:59 UTC (summer sunsets)
+    - cron: '7 */3 * * *'          # backstop
+  workflow_dispatch: {}
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+jobs:
+  evaluate:
+    name: sabbath-eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const LAT = 28.5383, LNG = -81.3792, TZ = 'America/New_York';
+            // Sunset (UTC) for a local calendar date. Almanac algorithm, zenith 90.833.
+            function sunsetUTC(y, m, d) {
+              const r = Math.PI / 180;
+              const N = Math.floor(275 * m / 9) - Math.floor((m + 9) / 12) * (1 + Math.floor((y - 4 * Math.floor(y / 4) + 2) / 3)) + d - 30;
+              const lh = LNG / 15, t = N + (18 - lh) / 24, M = 0.9856 * t - 3.289;
+              let L = M + 1.916 * Math.sin(M * r) + 0.020 * Math.sin(2 * M * r) + 282.634; L = ((L % 360) + 360) % 360;
+              let RA = Math.atan(0.91764 * Math.tan(L * r)) / r; RA = ((RA % 360) + 360) % 360;
+              RA = (RA + Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90) / 15;
+              const sd = 0.39782 * Math.sin(L * r), cd = Math.cos(Math.asin(sd));
+              const H = Math.acos((Math.cos(90.833 * r) - sd * Math.sin(LAT * r)) / (cd * Math.cos(LAT * r))) / r / 15;
+              let UT = H + RA - 0.06571 * t - 6.622 - lh; UT = ((UT % 24) + 24) % 24; if (UT < 12) UT += 24;
+              return new Date(Date.UTC(y, m - 1, d) + UT * 36e5);
+            }
+            const now = new Date();
+            const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', year: 'numeric', month: 'numeric', day: 'numeric' })
+              .formatToParts(now).map(x => [x.type, x.value]));
+            const sunset = sunsetUTC(+p.year, +p.month, +p.day);
+            const frozen = (p.weekday === 'Fri' && now >= sunset) || (p.weekday === 'Sat' && now < sunset);
+            const fmt = dt => dt.toLocaleString('en-US', { timeZone: TZ, weekday: 'short', hour: 'numeric', minute: '2-digit' });
+            const state = frozen ? 'failure' : 'success';
+            const description = frozen ? 'Sabbath: no merges until Saturday sunset (ET)' : 'No Sabbath freeze';
+            core.info(`${p.weekday} ${p.month}/${p.day}; sunset ${fmt(sunset)} ET; frozen=${frozen}`);
+            const { owner, repo } = context.repo;
+            const prs = context.eventName === 'pull_request_target'
+              ? [context.payload.pull_request]
+              : await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+            for (const pr of prs) {
+              await github.rest.repos.createCommitStatus({ owner, repo, sha: pr.head.sha, state, context: 'sabbath-freeze', description });
+            }
