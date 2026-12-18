@@ -9,6 +9,7 @@ import { Users, Shield, CheckCircle, Clock, BarChart3, DollarSign, AlertTriangle
 import { AdminQueueWrapper } from './components/admin-queue-wrapper'
 import { PaymentMonitoring } from './components/PaymentMonitoring'
 import { ContactMessages } from './components/ContactMessages'
+import SendMessageForm from '@/components/admin/SendMessageForm'
 import { getPaymentMonitoringData } from '@/lib/services/admin-payments'
 
 export const metadata = {
@@ -240,6 +241,18 @@ export default async function AdminDashboard() {
         </TabsContent>
 
         <TabsContent value="messages" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Message from Daniel</CardTitle>
+              <CardDescription>
+                Send a note to all pros, all customers, or everyone. It shows in their notifications and on their
+                phone if phone notifications are on. To message one person, open them under Users.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <SendMessageForm />
+            </CardContent>
+          </Card>
           <Card>
             <CardHeader>
               <CardTitle>Contact Form Submissions</CardTitle>

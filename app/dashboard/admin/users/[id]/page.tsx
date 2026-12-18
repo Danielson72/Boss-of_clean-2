@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import SendMessageForm from '@/components/admin/SendMessageForm'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -201,6 +202,16 @@ export default async function AdminUserDetailPage({ params }: UserDetailPageProp
           </div>
         </div>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Send a message</CardTitle>
+          <CardDescription>Shows in their Boss of Clean notifications and on their phone if notifications are on.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <SendMessageForm userId={targetUser.id} recipientLabel={targetUser.full_name || 'this user'} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
