@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { detectPlatform, getDeferredPrompt, subscribeInstall } from '@/lib/pwa/install';
 
 // z-index stack (documented so future widgets stay clear):
 //   - David chat launcher/panel: z-50, fixed bottom-right
 //   - StickyMobileCta:           z-40, fixed full-width bottom (mobile only)
-//   - InstallPrompt (this):      z-[60], fixed TOP banner
-// A top banner never shares vertical space with the two bottom-fixed
-// widgets, so both remain fully tappable.
+//   - InstallPrompt (this):      in page flow ABOVE the site header (not fixed),
+//     so it never covers the nav and scrolls away with the page. Hidden on
+//     /dashboard, where the fixed sidebar toggle sits just under the header.
 //
 // The banner is now a thin entry point: it links to /install, where the
 // browser/OS-specific steps live (iOS forbids programmatic install in every
@@ -31,6 +32,7 @@ function recentlyDismissed(): boolean {
 }
 
 export default function InstallPrompt() {
+  const pathname = usePathname();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -59,13 +61,13 @@ export default function InstallPrompt() {
     setVisible(false);
   };
 
-  if (!visible) return null;
+  if (!visible || pathname?.startsWith('/dashboard')) return null;
 
   return (
     <div
       role="dialog"
       aria-label="Install Boss of Clean app"
-      className="fixed top-0 inset-x-0 z-[60] bg-[#2563EB] text-white px-3 py-2.5 shadow-md flex items-center gap-3"
+      className="relative bg-[#2563EB] text-white px-3 py-2.5 flex items-center gap-3"
       style={{ paddingTop: 'calc(0.625rem + env(safe-area-inset-top))' }}
     >
       <span className="text-2xl leading-none" aria-hidden="true">🐱</span>
@@ -75,7 +77,7 @@ export default function InstallPrompt() {
 
       <Link
         href="/install"
-        className="shrink-0 bg-white text-[#2563EB] font-semibold text-sm px-4 py-2 min-h-[40px] flex items-center rounded-lg hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-white"
+        className="shrink-0 bg-white text-[#2563EB] font-semibold text-sm px-4 py-2 min-h-[44px] flex items-center rounded-lg hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-white"
       >
         How?
       </Link>
@@ -84,7 +86,7 @@ export default function InstallPrompt() {
         type="button"
         onClick={dismiss}
         aria-label="Dismiss install banner"
-        className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg text-white/90 hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white text-xl leading-none"
+        className="shrink-0 w-11 h-11 flex items-center justify-center rounded-lg text-white/90 hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white text-xl leading-none"
       >
         &times;
       </button>

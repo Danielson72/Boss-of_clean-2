@@ -113,14 +113,17 @@ export default function ConversationPage() {
 
   return (
     <ProtectedRoute>
-      <div className="h-screen flex flex-col bg-gray-50">
+      {/* Fill the screen below the 4rem site header. dvh tracks iOS Safari's
+          collapsing toolbar so the message box is never hidden behind it. */}
+      <div className="h-[calc(100vh-4rem)] supports-[height:100dvh]:h-[calc(100dvh-4rem)] flex flex-col bg-gray-50">
         {/* Header */}
         <div className="bg-white shadow-sm border-b flex-shrink-0">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-4 py-4">
               <Link
                 href="/dashboard/messages"
-                className="text-gray-600 hover:text-gray-900"
+                aria-label="Back to messages"
+                className="-ml-2 flex items-center justify-center w-11 h-11 rounded-lg text-gray-600 hover:text-gray-900"
               >
                 <ArrowLeft className="h-5 w-5" />
               </Link>

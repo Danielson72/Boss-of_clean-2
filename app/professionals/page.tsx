@@ -220,7 +220,7 @@ export default async function ProfessionalsPage({
             <div className="flex gap-2 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap scrollbar-hide">
               <Link
                 href="/professionals"
-                className={`flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium transition ${
+                className={`flex-shrink-0 px-4 py-2 min-h-[44px] inline-flex items-center rounded-full text-sm font-medium transition ${
                   !activeService
                     ? 'bg-brand-dark text-white'
                     : 'bg-white text-gray-700 border border-gray-200 hover:border-brand-gold'
@@ -234,7 +234,7 @@ export default async function ProfessionalsPage({
                   href={serviceUrl(
                     activeService === service ? '' : service
                   )}
-                  className={`flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium transition whitespace-nowrap ${
+                  className={`flex-shrink-0 px-4 py-2 min-h-[44px] inline-flex items-center rounded-full text-sm font-medium transition whitespace-nowrap ${
                     activeService === service
                       ? 'bg-brand-dark text-white'
                       : 'bg-white text-gray-700 border border-gray-200 hover:border-brand-gold'

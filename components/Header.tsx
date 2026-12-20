@@ -148,7 +148,7 @@ export default function Header() {
           <button
             ref={menuButtonRef}
             onClick={() => setIsMenuOpen(!isMenuOpen)}
-            className="md:hidden inline-flex items-center justify-center p-2 rounded-lg text-brand-dark hover:bg-brand-cream transition-colors"
+            className="md:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 rounded-lg text-brand-dark hover:bg-brand-cream transition-colors"
             aria-expanded={isMenuOpen}
             aria-controls="mobile-menu"
             aria-label={isMenuOpen ? 'Close main menu' : 'Open main menu'}

@@ -202,7 +202,7 @@ export default function QuoteRequestPage() {
       <div className="bg-white shadow-sm border-b">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center py-6">
-            <Link href="/search" className="text-gray-600 hover:text-gray-900 mr-4">
+            <Link href="/search" aria-label="Back to search" className="-ml-2 mr-2 flex items-center justify-center w-11 h-11 rounded-lg text-gray-600 hover:text-gray-900">
               <ArrowLeft className="h-6 w-6" />
             </Link>
             <div>
