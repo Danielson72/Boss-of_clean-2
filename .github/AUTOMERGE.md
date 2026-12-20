@@ -6,9 +6,9 @@ Source: Open Brain 10b1b16a (Dec 17, 2026). Claude Code builds, Codex reviews, G
 | Check | What it does |
 |---|---|
 | `ci` | Lint / typecheck / tests (`.github/workflows/ci.yml`) |
-| `codex-review` | Codex reviews the diff; fails on a P0/P1 or `request_changes`. After 3 failed rounds the PR gets `needs-daniel` |
+| `codex-review` | One workflow (`codex-review.yml`). Codex reviews the diff in Actions and posts a gate comment starting `codex-review: APPROVE|REQUEST_CHANGES <sha>`; the status passes only on APPROVE for the current head and fails while `needs-daniel` is on. Any P0/P1 forces REQUEST_CHANGES. After 3 failed rounds the PR gets `needs-daniel` |
 | `hold-lane` | Runs from main. Fails if the PR touches `.github/hold-paths.txt` paths, risky SQL (DROP, RENAME, TRUNCATE, DELETE, policies, RLS, GRANT, auth), or has `needs-daniel` |
-| `sabbath-freeze` | Fails from Friday sunset to Saturday sunset (Orlando time) |
+| `sabbath-freeze` | Fails from Saturday sunrise to Saturday sunset (Orlando time). Friday evening is open |
 | Netlify deploy preview | The build, with real env vars (ACL, BOC, SOTSVC) |
 
 After merge, `smoke.yml` probes the live site and pushes a revert branch and opens a `needs-daniel` issue linking it if it fails.
