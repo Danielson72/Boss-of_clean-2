@@ -3,6 +3,7 @@ import {
   contactAdminEmailSubject,
   documentUploadAdminEmailSubject,
   generateContactAdminEmailHtml,
+  generateCustomerConfirmationHtml,
   generateDocumentUploadAdminEmailHtml,
   generateSignupAdminEmailHtml,
   signupAdminEmailSubject,
@@ -20,6 +21,12 @@ function expectEscaped(html: string) {
 test('escapes all contact form fields in the admin email', () => {
   expectEscaped(generateContactAdminEmailHtml({
     name: payload, email: payload, phone: payload, subject: payload, message: payload,
+  }));
+});
+
+test('escapes customer-controlled values in contact confirmation email', () => {
+  expectEscaped(generateCustomerConfirmationHtml({
+    name: payload, subject: payload, message: payload,
   }));
 });
 
