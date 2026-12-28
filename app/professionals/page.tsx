@@ -12,6 +12,7 @@ import {
   Search,
   BadgeCheck,
 } from 'lucide-react';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 export const metadata: Metadata = {
   title: 'Find Residential and Commercial Service Pros in Florida',
@@ -385,7 +386,7 @@ export default async function ProfessionalsPage({
 
                       {/* Trust signals */}
                       <div className="flex flex-wrap gap-1.5 mb-4">
-                        {pro.instant_booking && (
+                        {canInstantBook(pro.instant_booking) && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-50 text-green-700 text-xs rounded-full">
                             <BadgeCheck className="h-3 w-3" />
                             Instant Book

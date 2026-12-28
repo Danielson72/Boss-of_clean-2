@@ -8,6 +8,7 @@ import { Star, MapPin, Clock, Sparkles, Heart, ArrowLeft, Loader2 } from 'lucide
 import Link from 'next/link';
 import Image from 'next/image';
 import { createLogger } from '@/lib/utils/logger';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 const logger = createLogger({ file: 'app/dashboard/customer/favorites/page.tsx' });
 
@@ -156,7 +157,7 @@ export default function CustomerFavoritesPage() {
 
                     {/* Badges */}
                     <div className="absolute bottom-3 left-3 flex gap-2">
-                      {favorite.pro.instant_booking && (
+                      {canInstantBook(favorite.pro.instant_booking) && (
                         <span className="bg-green-500 text-white text-xs px-2 py-1 rounded-full flex items-center gap-1">
                           <Sparkles className="h-3 w-3" />
                           Instant Book

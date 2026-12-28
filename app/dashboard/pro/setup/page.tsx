@@ -12,6 +12,7 @@ import {
 import { recordProSmsConsent } from '@/lib/actions/tcpa';
 import { PRO_SMS_CONSENT_TEXT } from '@/lib/sms/consent-copy';
 import { normalizeToE164 } from '@/lib/phone';
+import { INSTANT_BOOKING_ENABLED, INSTANT_BOOKING_OFF_NOTE } from '@/lib/booking/instant-booking';
 
 const serviceTypes = [
   { value: 'residential', label: 'Residential Cleaning' },
@@ -457,12 +458,16 @@ export default function CleanerSetupPage() {
                     <input
                       type="checkbox"
                       name="instant_booking"
-                      checked={formData.instant_booking}
+                      checked={INSTANT_BOOKING_ENABLED && formData.instant_booking}
                       onChange={handleChange}
+                      disabled={!INSTANT_BOOKING_ENABLED}
                       className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
                     />
                     <span className="ml-2 text-gray-700">Enable instant booking</span>
                   </label>
+                  {!INSTANT_BOOKING_ENABLED && (
+                    <p className="text-xs text-gray-500">{INSTANT_BOOKING_OFF_NOTE}</p>
+                  )}
                 </div>
 
                 <div className="mt-4">

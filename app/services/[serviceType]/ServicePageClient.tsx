@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { ServiceType, getServiceDbValue } from '@/lib/data/service-types';
 import { ServiceTypeContent } from '@/components/seo/ServiceTypeContent';
 import { CleanerCardProps } from '@/components/search';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 // NOTE: business_phone intentionally omitted — PII gated behind lead acceptance (DLD-457).
 interface CleanerData {
@@ -61,7 +62,7 @@ export function ServicePageClient({ serviceType }: ServicePageClientProps) {
     licenseVerified: false,
     backgroundCheckVerified: false,
     isCertified: false,
-    instantBooking: cleaner.instant_booking || false,
+    instantBooking: canInstantBook(cleaner.instant_booking),
   });
 
   const loadCleaners = useCallback(async () => {

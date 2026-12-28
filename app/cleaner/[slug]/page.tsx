@@ -15,6 +15,7 @@ import { getCleanerBadges } from '@/lib/services/badges';
 import { BadgeDisplay, BadgeList } from '@/components/badges/BadgeDisplay';
 import { getResponseTimeStats, MIN_RESPONSE_SAMPLES } from '@/lib/services/response-time';
 import { ResponseTimeBadge } from '@/components/pro/ResponseTimeBadge';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 // NOTE: business_phone, business_email, website_url intentionally omitted —
 // PII gated behind lead acceptance / payment (DLD-457, v1.1 PII wall).
@@ -505,7 +506,7 @@ export default async function CleanerProfilePage({ params }: { params: Promise<{
                     <ResponseTimeBadge stat={responseStat} className="text-gray-600" iconClassName="h-5 w-5 text-gray-400" />
                   </div>
                 )}
-                {cleaner.instant_booking && (
+                {canInstantBook(cleaner.instant_booking) && (
                   <div className="flex items-center gap-3">
                     <CheckCircle2 className="h-5 w-5 text-green-500" />
                     <span className="text-green-600 font-medium">Instant Booking Available</span>

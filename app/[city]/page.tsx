@@ -30,6 +30,7 @@ import {
   Clock,
   Sparkles,
 } from 'lucide-react';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 interface CityPageProps {
   params: Promise<{ city: string }>;
@@ -412,7 +413,7 @@ export default async function CityPage({ params }: CityPageProps) {
                             ({cleaner.total_reviews || 0} reviews)
                           </span>
                         </div>
-                        {cleaner.instant_booking && (
+                        {canInstantBook(cleaner.instant_booking) && (
                           <span className="inline-block mt-2 text-xs bg-green-100 text-green-700 px-2 py-1 rounded">
                             Instant Booking
                           </span>

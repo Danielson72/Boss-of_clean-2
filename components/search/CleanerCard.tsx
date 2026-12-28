@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { getCleanerBadges, type EarnedBadge } from '@/lib/services/badges';
 import { CompactBadgeDisplay } from '@/components/badges/BadgeDisplay';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 export interface CleanerCardProps {
   id: string;
@@ -238,7 +239,7 @@ export function CleanerCard({
 
         {/* Action Buttons */}
         <div className="flex gap-2" role="group" aria-label="Actions">
-          {instantBooking ? (
+          {canInstantBook(instantBooking) ? (
             <Link
               href={`/book/${id}`}
               className="flex-1 bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 transition duration-300 text-sm font-medium flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2"
