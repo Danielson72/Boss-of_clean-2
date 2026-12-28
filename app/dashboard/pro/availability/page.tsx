@@ -12,6 +12,7 @@ import {
 import Link from 'next/link';
 import { type WeeklyScheduleData, createDefaultSchedule } from '@/components/availability/WeeklySchedule';
 import { createLogger } from '@/lib/utils/logger';
+import { INSTANT_BOOKING_ENABLED, INSTANT_BOOKING_OFF_NOTE } from '@/lib/booking/instant-booking';
 
 const WeeklySchedule = dynamic(
   () => import('@/components/availability/WeeklySchedule').then((mod) => mod.WeeklySchedule),
@@ -256,13 +257,20 @@ export default function AvailabilityPage() {
                     <p className="text-xs sm:text-sm text-gray-600">
                       Let customers book directly without waiting for approval
                     </p>
+                    {!INSTANT_BOOKING_ENABLED && (
+                      <p id="instant-booking-off-note" className="text-xs text-gray-500 mt-1">
+                        {INSTANT_BOOKING_OFF_NOTE}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={instantBooking}
+                    checked={INSTANT_BOOKING_ENABLED && instantBooking}
                     onChange={(e) => setInstantBooking(e.target.checked)}
+                    disabled={!INSTANT_BOOKING_ENABLED}
+                    aria-describedby="instant-booking-off-note"
                     className="sr-only peer"
                   />
                   <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />

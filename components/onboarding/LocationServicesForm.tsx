@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { DollarSign, Clock, MapPin, ArrowRight, ArrowLeft, Plus, X } from 'lucide-react'
+import { INSTANT_BOOKING_ENABLED, INSTANT_BOOKING_OFF_NOTE } from '@/lib/booking/instant-booking'
 
 const POPULAR_ZIP_CODES = [
   { zip: '33109', city: 'Miami Beach' },
@@ -169,10 +170,14 @@ export default function LocationServicesForm({ data, onChange, onNext, onBack, i
           <p className="text-sm text-gray-500 mt-1">
             Allow customers to book directly without quote requests
           </p>
+          {!INSTANT_BOOKING_ENABLED && (
+            <p className="text-xs text-gray-500 mt-1">{INSTANT_BOOKING_OFF_NOTE}</p>
+          )}
         </div>
         <Switch
-          checked={data.instant_booking || false}
+          checked={INSTANT_BOOKING_ENABLED && (data.instant_booking || false)}
           onCheckedChange={(checked) => onChange({ ...data, instant_booking: checked })}
+          disabled={!INSTANT_BOOKING_ENABLED}
         />
       </div>
 
