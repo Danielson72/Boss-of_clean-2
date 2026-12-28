@@ -8,6 +8,7 @@ import {
 } from '../../lib/email/notifications';
 import { generateNewMessageHtml } from '../../lib/email/new-message';
 import { generateReviewRequestHtml } from '../../lib/email/review-request';
+import { stripHeaderNewlines } from '../../lib/email/resend';
 
 const script = '<script>x</script>';
 const image = '\"><img src=x>';
@@ -54,4 +55,10 @@ test('escapes user-controlled values in message and review email HTML', () => {
     bookingId: 'booking-id', customerName: payload, customerEmail: 'customer@example.test',
     businessName: payload, serviceType: payload, bookingDate: payload,
   }, 'https://example.test/review'));
+});
+
+test('strips line breaks from email header values and tolerates missing ones', () => {
+  expect(stripHeaderNewlines('Acme\r\nBcc: x@example.test')).toBe('AcmeBcc: x@example.test');
+  expect(stripHeaderNewlines(null)).toBe('');
+  expect(stripHeaderNewlines(undefined)).toBe('');
 });

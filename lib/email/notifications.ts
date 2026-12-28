@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, type SendEmailResult } from './resend';
+import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, type SendEmailResult } from './resend';
 
 const logger = createLogger({ file: 'lib/email/notifications' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -223,7 +223,7 @@ export async function sendNewLeadEmailWithResult(data: NewLeadEmailData): Promis
 
   return sendResendEmail({
     to: data.to,
-    subject: `New ${(data.serviceType?.replace(/_/g, ' ') || 'service').replace(/[\r\n]/g, '')} lead in ${data.zipCode.replace(/[\r\n]/g, '')}!`,
+    subject: `New ${stripHeaderNewlines(data.serviceType?.replace(/_/g, ' ') || 'service')} lead in ${stripHeaderNewlines(data.zipCode)}!`,
     html: generateNewLeadEmailHtml(data),
   });
 }
@@ -240,7 +240,7 @@ export async function sendQuoteResponseEmail(data: QuoteResponseEmailData): Prom
 
   const result = await sendResendEmail({
     to: data.to,
-    subject: `${data.businessName.replace(/[\r\n]/g, '')} sent you a quote!`,
+    subject: `${stripHeaderNewlines(data.businessName)} sent you a quote!`,
     html: generateQuoteResponseEmailHtml(data),
   });
 
@@ -296,7 +296,7 @@ export async function sendQuoteAcceptedCustomerEmail(data: QuoteAcceptedCustomer
 
   const result = await sendResendEmail({
     to: data.to,
-    subject: `You accepted ${data.businessName.replace(/[\r\n]/g, '')}'s quote`,
+    subject: `You accepted ${stripHeaderNewlines(data.businessName)}'s quote`,
     html: generateQuoteAcceptedCustomerEmailHtml(data),
   });
 

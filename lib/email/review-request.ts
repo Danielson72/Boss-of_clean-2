@@ -6,7 +6,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
+import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
 
 const logger = createLogger({ file: 'lib/email/review-request' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -73,7 +73,7 @@ export async function sendReviewRequestEmail(
 
   const result = await sendResendEmail({
     to: data.customerEmail,
-    subject: `How was your service with ${data.businessName.replace(/[\r\n]/g, '')}?`,
+    subject: `How was your service with ${stripHeaderNewlines(data.businessName)}?`,
     html: generateReviewRequestHtml(data, reviewUrl),
   });
 

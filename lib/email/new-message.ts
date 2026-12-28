@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
+import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
 
 const logger = createLogger({ file: 'lib/email/new-message' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -65,7 +65,7 @@ export async function sendNewMessageEmail(
 
   const result = await sendResendEmail({
     to: data.recipientEmail,
-    subject: `New message from ${data.senderName.replace(/[\r\n]/g, '')}`,
+    subject: `New message from ${stripHeaderNewlines(data.senderName)}`,
     html: generateNewMessageHtml(data, messagesUrl),
   });
 
