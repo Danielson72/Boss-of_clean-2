@@ -32,9 +32,7 @@ const PROPERTY_TYPES = [
   { value: 'other', label: 'Other' },
 ];
 
-// The API route is the enforcement boundary. This prevents customers from
-// entering booking details into a flow that cannot be completed while the
-// paid-unlock replacement is being built.
+// Instant booking is switched off; the API route also answers 410.
 const INSTANT_BOOKING_AVAILABLE = false;
 
 interface CleanerProfile {

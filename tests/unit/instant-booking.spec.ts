@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { instantBookingUnavailableResponse, POST } from '../../app/api/bookings/create/route';
+import { POST } from '../../app/api/bookings/create/route';
 
 test.describe('instant booking endpoint', () => {
   test('returns 410 without creating a booking', async () => {
@@ -13,10 +13,14 @@ test.describe('instant booking endpoint', () => {
     });
   });
 
-  test('uses the same unavailable response for all callers', async () => {
-    const response = instantBookingUnavailableResponse();
+  test('exports only the POST handler', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'app/api/bookings/create/route.ts'),
+      'utf8'
+    );
 
-    expect(response.status).toBe(410);
+    expect(source.match(/^export /gm)).toEqual(['export ']);
+    expect(source).toContain('export async function POST()');
   });
 
   test('does not retain a pre-unlock booking email implementation', () => {

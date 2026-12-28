@@ -1,15 +1,10 @@
 import { NextResponse } from 'next/server';
 
-// Instant booking previously sent a customer's name and service address to a
-// pro before the paid introduction flow. Keep the endpoint disabled until a
-// paid-unlock implementation is ready to replace it.
-export function instantBookingUnavailableResponse() {
+// Instant booking is switched off. Customers reach pros through quote
+// requests; this endpoint answers 410 until a replacement flow ships.
+export async function POST() {
   return NextResponse.json(
     { error: 'Instant booking is currently unavailable' },
     { status: 410 }
   );
-}
-
-export async function POST() {
-  return instantBookingUnavailableResponse();
 }
