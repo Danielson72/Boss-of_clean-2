@@ -21,6 +21,11 @@ export interface NewMessageEmailData {
 /**
  * Generate HTML for new message notification email
  */
+/** Link to one conversation; the id is encoded as a single path segment. */
+export function messagesUrlFor(conversationId: string): string {
+  return `${BASE_URL}/dashboard/messages/${encodeURIComponent(conversationId)}`;
+}
+
 export function generateNewMessageHtml(
   data: NewMessageEmailData,
   messagesUrl: string
@@ -55,7 +60,7 @@ export function generateNewMessageHtml(
 export async function sendNewMessageEmail(
   data: NewMessageEmailData
 ): Promise<boolean> {
-  const messagesUrl = `${BASE_URL}/dashboard/messages/${data.conversationId}`;
+  const messagesUrl = messagesUrlFor(data.conversationId);
 
   logger.info('Sending new message notification', {
     function: 'sendNewMessageEmail',

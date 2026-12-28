@@ -23,6 +23,11 @@ export interface ReviewRequestData {
 /**
  * Generate HTML for review request email
  */
+/** Link to one booking's review page; the id is encoded as a single path segment. */
+export function reviewUrlFor(bookingId: string): string {
+  return `${BASE_URL}/review/${encodeURIComponent(bookingId)}`;
+}
+
 export function generateReviewRequestHtml(
   data: ReviewRequestData,
   reviewUrl: string
@@ -63,7 +68,7 @@ export function generateReviewRequestHtml(
 export async function sendReviewRequestEmail(
   data: ReviewRequestData
 ): Promise<boolean> {
-  const reviewUrl = `${BASE_URL}/review/${data.bookingId}`;
+  const reviewUrl = reviewUrlFor(data.bookingId);
 
   logger.info('Sending review request email', {
     function: 'sendReviewRequestEmail',

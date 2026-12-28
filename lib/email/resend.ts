@@ -90,7 +90,7 @@ export function wrapEmailTemplate(content: string, options?: { includeUnsubscrib
     ? `
       <div style="margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb; text-align: center;">
         <p style="color: #9ca3af; font-size: 12px; margin: 0;">
-          <a href="${options.unsubscribeUrl}" style="color: #6b7280; text-decoration: underline;">Unsubscribe</a>
+          <a href="${safeEmailHref(options.unsubscribeUrl)}" style="color: #6b7280; text-decoration: underline;">Unsubscribe</a>
           &nbsp;|&nbsp;
           <a href="${BASE_URL}/settings" style="color: #6b7280; text-decoration: underline;">Manage preferences</a>
         </p>
@@ -146,7 +146,7 @@ export function generateButton(text: string, url: string, color: 'primary' | 'su
 
   return `
     <div style="text-align: center; margin: 24px 0;">
-      <a href="${url}"
+      <a href="${safeEmailHref(url)}"
          style="display: inline-block; background-color: ${colors[color]}; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">
         ${text}
       </a>
@@ -167,6 +167,17 @@ export function escapeHtml(value: string | null | undefined): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/**
+ * Prepare a URL for an email href: only http(s) and mailto links are kept,
+ * anything else becomes "#". The result is HTML-escaped once, so callers pass
+ * the plain URL.
+ */
+export function safeEmailHref(url: string | null | undefined): string {
+  const value = String(url ?? '').trim();
+  if (!/^(https?:\/\/|mailto:)/i.test(value)) return '#';
+  return escapeHtml(value);
 }
 
 /** Remove line breaks from values used in email headers. */

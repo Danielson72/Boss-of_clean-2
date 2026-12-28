@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, ALERTS_FROM, BILLING_FROM } from './resend';
+import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, ALERTS_FROM, BILLING_FROM, stripHeaderNewlines } from './resend';
 
 const logger = createLogger({ file: 'lib/email/dispute-notification' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -44,7 +44,7 @@ export interface DisputeResolvedData {
 /**
  * Generate admin alert email HTML
  */
-function generateAdminAlertHtml(data: DisputeAdminAlertData): string {
+export function generateAdminAlertHtml(data: DisputeAdminAlertData): string {
   const amountFormatted = (data.amount / 100).toFixed(2);
 
   const content = `
@@ -167,6 +167,12 @@ function generateDisputeResolvedHtml(data: DisputeResolvedData): string {
   return wrapEmailTemplate(content);
 }
 
+/** Subject line for the admin dispute alert. */
+export function disputeAdminAlertSubject(data: Pick<DisputeAdminAlertData, 'cleanerName' | 'amount'>): string {
+  const amountFormatted = (data.amount / 100).toFixed(2);
+  return `ALERT: Stripe Dispute - ${stripHeaderNewlines(data.cleanerName)} ($${amountFormatted})`;
+}
+
 /**
  * Send dispute alert to admin
  */
@@ -177,11 +183,9 @@ export async function sendDisputeAdminAlert(data: DisputeAdminAlertData): Promis
     cleanerId: data.cleanerId,
   });
 
-  const amountFormatted = (data.amount / 100).toFixed(2);
-
   const result = await sendResendEmail({
     to: ADMIN_EMAIL,
-    subject: `ALERT: Stripe Dispute - ${data.cleanerName} ($${amountFormatted})`,
+    subject: disputeAdminAlertSubject(data),
     html: generateAdminAlertHtml(data),
     from: ALERTS_FROM,
   });

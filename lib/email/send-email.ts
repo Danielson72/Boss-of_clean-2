@@ -7,7 +7,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, DEFAULT_FROM } from './resend';
+import { escapeHtml, sendResendEmail, wrapEmailTemplate, DEFAULT_FROM } from './resend';
 
 const logger = createLogger({ file: 'lib/email/send-email' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -146,7 +146,7 @@ function shouldSendEmail(category: string, preferences: NotificationPreferences 
  * Generate unsubscribe link for an email
  */
 export function generateUnsubscribeLink(token: string, type: NotificationType): string {
-  return `${BASE_URL}/unsubscribe?token=${token}&type=${type}`;
+  return `${BASE_URL}/unsubscribe?token=${encodeURIComponent(token)}&type=${encodeURIComponent(type)}`;
 }
 
 /**
@@ -174,7 +174,7 @@ export function generateUnsubscribeFooter(token: string, category: string): stri
         You received this email because you have ${notificationType.replace(/_/g, ' ')} notifications enabled.
       </p>
       <p style="color: #9ca3af; font-size: 12px; margin: 0;">
-        <a href="${unsubscribeUrl}" style="color: #6b7280; text-decoration: underline;">Unsubscribe from these emails</a>
+        <a href="${escapeHtml(unsubscribeUrl)}" style="color: #6b7280; text-decoration: underline;">Unsubscribe from these emails</a>
         &nbsp;|&nbsp;
         <a href="${managePrefsUrl}" style="color: #6b7280; text-decoration: underline;">Manage notification preferences</a>
       </p>
