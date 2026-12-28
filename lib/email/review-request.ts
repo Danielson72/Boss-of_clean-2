@@ -6,7 +6,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
+import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
 
 const logger = createLogger({ file: 'lib/email/review-request' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -23,6 +23,11 @@ export interface ReviewRequestData {
 /**
  * Generate HTML for review request email
  */
+/** Link to one booking's review page; the id is encoded as a single path segment. */
+export function reviewUrlFor(bookingId: string): string {
+  return `${BASE_URL}/review/${encodeURIComponent(bookingId)}`;
+}
+
 export function generateReviewRequestHtml(
   data: ReviewRequestData,
   reviewUrl: string
@@ -30,13 +35,13 @@ export function generateReviewRequestHtml(
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">How was your service?</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.customerName}, your <strong>${data.serviceType.replace(/_/g, ' ')}</strong> with
-      <strong>${data.businessName}</strong> on ${data.bookingDate} is complete.
+      Hi ${escapeHtml(data.customerName)}, your <strong>${escapeHtml(data.serviceType.replace(/_/g, ' '))}</strong> with
+      <strong>${escapeHtml(data.businessName)}</strong> on ${escapeHtml(data.bookingDate)} is complete.
     </p>
 
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
       Your feedback helps other customers find great pros and helps
-      ${data.businessName} improve their service.
+      ${escapeHtml(data.businessName)} improve their service.
     </p>
 
     <!-- Star Rating Preview -->
@@ -50,7 +55,7 @@ export function generateReviewRequestHtml(
     ${generateButton('Leave a Review', reviewUrl)}
 
     <p style="color: #9ca3af; font-size: 14px; text-align: center; margin-top: 24px;">
-      It only takes a minute and means the world to ${data.businessName}!
+      It only takes a minute and means the world to ${escapeHtml(data.businessName)}!
     </p>
   `;
 
@@ -63,7 +68,7 @@ export function generateReviewRequestHtml(
 export async function sendReviewRequestEmail(
   data: ReviewRequestData
 ): Promise<boolean> {
-  const reviewUrl = `${BASE_URL}/review/${data.bookingId}`;
+  const reviewUrl = reviewUrlFor(data.bookingId);
 
   logger.info('Sending review request email', {
     function: 'sendReviewRequestEmail',
@@ -73,7 +78,7 @@ export async function sendReviewRequestEmail(
 
   const result = await sendResendEmail({
     to: data.customerEmail,
-    subject: `How was your service with ${data.businessName}?`,
+    subject: `How was your service with ${stripHeaderNewlines(data.businessName)}?`,
     html: generateReviewRequestHtml(data, reviewUrl),
   });
 
@@ -102,7 +107,7 @@ export async function sendReviewPublishedEmail(data: {
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">You received a new review!</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, <strong>${data.customerName}</strong> left you a review.
+      Hi ${escapeHtml(data.businessName)}, <strong>${escapeHtml(data.customerName)}</strong> left you a review.
     </p>
 
     <div style="background: #f9fafb; border-radius: 8px; padding: 20px; margin: 20px 0; text-align: center;">
@@ -110,10 +115,10 @@ export async function sendReviewPublishedEmail(data: {
         ${stars}
       </div>
       <p style="color: #374151; font-style: italic; margin: 0;">
-        "${data.reviewExcerpt}${data.reviewExcerpt.length >= 100 ? '...' : ''}"
+        "${escapeHtml(data.reviewExcerpt.slice(0, 100))}${data.reviewExcerpt.length >= 100 ? '...' : ''}"
       </p>
       <p style="color: #9ca3af; font-size: 14px; margin: 12px 0 0 0;">
-        — ${data.customerName}
+        — ${escapeHtml(data.customerName)}
       </p>
     </div>
 
