@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, ALERTS_FROM, BILLING_FROM } from './resend';
+import { escapeHtml, sendResendEmail, wrapEmailTemplate, generateButton, generateInfoBox, ALERTS_FROM, BILLING_FROM, stripHeaderNewlines } from './resend';
 
 const logger = createLogger({ file: 'lib/email/dispute-notification' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -44,7 +44,7 @@ export interface DisputeResolvedData {
 /**
  * Generate admin alert email HTML
  */
-function generateAdminAlertHtml(data: DisputeAdminAlertData): string {
+export function generateAdminAlertHtml(data: DisputeAdminAlertData): string {
   const amountFormatted = (data.amount / 100).toFixed(2);
 
   const content = `
@@ -54,11 +54,11 @@ function generateAdminAlertHtml(data: DisputeAdminAlertData): string {
     </p>
 
     ${generateInfoBox([
-      { label: 'Dispute ID', value: data.disputeId },
-      { label: 'Pro', value: `${data.cleanerName} (${data.cleanerEmail})` },
+      { label: 'Dispute ID', value: escapeHtml(data.disputeId) },
+      { label: 'Pro', value: `${escapeHtml(data.cleanerName)} (${escapeHtml(data.cleanerEmail)})` },
       { label: 'Amount', value: `$${amountFormatted} ${data.currency.toUpperCase()}` },
-      { label: 'Reason', value: data.reason },
-      { label: 'Charge ID', value: data.chargeId },
+      { label: 'Reason', value: escapeHtml(data.reason) },
+      { label: 'Charge ID', value: escapeHtml(data.chargeId) },
     ])}
 
     <div style="background: #fef2f2; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #dc2626;">
@@ -89,14 +89,14 @@ function generateCleanerDisputeHtml(data: DisputeCleanerNotifyData): string {
   const content = `
     <h2 style="color: #dc2626; font-size: 24px; margin: 0 0 8px 0;">Payment Dispute Notice</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, a customer has filed a dispute for one of your payments.
+      Hi ${escapeHtml(data.businessName)}, a customer has filed a dispute for one of your payments.
     </p>
 
     ${generateInfoBox([
-      { label: 'Dispute ID', value: data.disputeId },
+      { label: 'Dispute ID', value: escapeHtml(data.disputeId) },
       { label: 'Amount', value: `$${amountFormatted} ${data.currency.toUpperCase()}` },
-      { label: 'Reason', value: data.reason },
-      { label: 'Evidence Due By', value: dueDate },
+      { label: 'Reason', value: escapeHtml(data.reason) },
+      { label: 'Evidence Due By', value: escapeHtml(dueDate) },
     ])}
 
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #f59e0b;">
@@ -136,7 +136,7 @@ function generateDisputeResolvedHtml(data: DisputeResolvedData): string {
       Dispute ${isWon ? 'Resolved in Your Favor' : 'Resolved'}
     </h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.businessName}, the payment dispute has been resolved.
+      Hi ${escapeHtml(data.businessName)}, the payment dispute has been resolved.
     </p>
 
     <div style="background: ${isWon ? '#ecfdf5' : '#fef2f2'}; border-radius: 8px; padding: 20px; margin: 20px 0; text-align: center; border: 2px solid ${isWon ? '#16a34a' : '#dc2626'};">
@@ -167,6 +167,12 @@ function generateDisputeResolvedHtml(data: DisputeResolvedData): string {
   return wrapEmailTemplate(content);
 }
 
+/** Subject line for the admin dispute alert. */
+export function disputeAdminAlertSubject(data: Pick<DisputeAdminAlertData, 'cleanerName' | 'amount'>): string {
+  const amountFormatted = (data.amount / 100).toFixed(2);
+  return `ALERT: Stripe Dispute - ${stripHeaderNewlines(data.cleanerName)} ($${amountFormatted})`;
+}
+
 /**
  * Send dispute alert to admin
  */
@@ -177,11 +183,9 @@ export async function sendDisputeAdminAlert(data: DisputeAdminAlertData): Promis
     cleanerId: data.cleanerId,
   });
 
-  const amountFormatted = (data.amount / 100).toFixed(2);
-
   const result = await sendResendEmail({
     to: ADMIN_EMAIL,
-    subject: `ALERT: Stripe Dispute - ${data.cleanerName} ($${amountFormatted})`,
+    subject: disputeAdminAlertSubject(data),
     html: generateAdminAlertHtml(data),
     from: ALERTS_FROM,
   });

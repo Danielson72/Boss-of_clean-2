@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
+import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
 
 const logger = createLogger({ file: 'lib/email/new-message' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -21,20 +21,26 @@ export interface NewMessageEmailData {
 /**
  * Generate HTML for new message notification email
  */
+/** Link to one conversation; the id is encoded as a single path segment. */
+export function messagesUrlFor(conversationId: string): string {
+  return `${BASE_URL}/dashboard/messages/${encodeURIComponent(conversationId)}`;
+}
+
 export function generateNewMessageHtml(
   data: NewMessageEmailData,
   messagesUrl: string
 ): string {
+  const messagePreview = data.messagePreview.slice(0, 100);
   const content = `
     <h2 style="color: #111827; font-size: 24px; margin: 0 0 8px 0;">New Message</h2>
     <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-      Hi ${data.recipientName}, you have a new message from
-      <strong>${data.senderName}</strong>.
+      Hi ${escapeHtml(data.recipientName)}, you have a new message from
+      <strong>${escapeHtml(data.senderName)}</strong>.
     </p>
 
     <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #FF5F1F;">
       <p style="color: #374151; font-size: 14px; margin: 0; font-style: italic;">
-        "${data.messagePreview}${data.messagePreview.length >= 100 ? '...' : ''}"
+        "${escapeHtml(messagePreview)}${data.messagePreview.length >= 100 ? '...' : ''}"
       </p>
     </div>
 
@@ -54,7 +60,7 @@ export function generateNewMessageHtml(
 export async function sendNewMessageEmail(
   data: NewMessageEmailData
 ): Promise<boolean> {
-  const messagesUrl = `${BASE_URL}/dashboard/messages/${data.conversationId}`;
+  const messagesUrl = messagesUrlFor(data.conversationId);
 
   logger.info('Sending new message notification', {
     function: 'sendNewMessageEmail',
@@ -64,7 +70,7 @@ export async function sendNewMessageEmail(
 
   const result = await sendResendEmail({
     to: data.recipientEmail,
-    subject: `New message from ${data.senderName}`,
+    subject: `New message from ${stripHeaderNewlines(data.senderName)}`,
     html: generateNewMessageHtml(data, messagesUrl),
   });
 
