@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { sendResendEmail, wrapEmailTemplate, ALERTS_FROM, generateInfoBox } from '@/lib/email/resend';
+import { sendResendEmail, ALERTS_FROM } from '@/lib/email/resend';
+import { documentUploadAdminEmailSubject, generateDocumentUploadAdminEmailHtml } from '@/lib/email/admin-notification-templates';
 import { createLogger } from '@/lib/utils/logger';
 
 const logger = createLogger({ file: 'api/admin/document-upload-notification' });
@@ -25,30 +26,8 @@ export async function POST(request: Request) {
     }
 
     const prettyType = DOC_TYPE_LABELS[documentType] ?? documentType;
-    const subject = `New Document Uploaded: ${businessName} — ${prettyType}`;
-
-    const infoItems = [
-      { label: 'Business', value: businessName },
-      { label: 'Document Type', value: prettyType },
-      { label: 'Cleaner Email', value: cleanerEmail || 'Not provided' },
-    ];
-    if (documentId) {
-      infoItems.push({ label: 'Document ID', value: documentId });
-    }
-
-    const html = wrapEmailTemplate(`
-      <h2 style="color: #1e40af; margin: 0 0 16px 0;">New Document Awaiting Review 📄</h2>
-      <p style="color: #374151; margin: 0 0 16px 0;">
-        A pro just uploaded a verification document on Boss of Clean.
-      </p>
-      ${generateInfoBox(infoItems)}
-      <p style="color: #374151; margin: 16px 0 0 0;">
-        <a href="https://bossofclean.com/dashboard/admin/pros/documents"
-           style="color: #2563eb; text-decoration: underline;">
-          Review in Admin Dashboard →
-        </a>
-      </p>
-    `);
+    const subject = documentUploadAdminEmailSubject(businessName, prettyType);
+    const html = generateDocumentUploadAdminEmailHtml({ businessName, prettyType, cleanerEmail, documentId });
 
     const result = await sendResendEmail({
       to: ADMIN_EMAIL,

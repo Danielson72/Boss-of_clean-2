@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { sendResendEmail, wrapEmailTemplate, ALERTS_FROM, generateInfoBox } from '@/lib/email/resend';
+import { sendResendEmail, ALERTS_FROM } from '@/lib/email/resend';
+import { generateSignupAdminEmailHtml, signupAdminEmailSubject } from '@/lib/email/admin-notification-templates';
 import { createLogger } from '@/lib/utils/logger';
 
 const logger = createLogger({ file: 'api/admin/signup-notification' });
@@ -16,35 +17,8 @@ export async function POST(request: Request) {
     }
 
     const roleLabel = role === 'cleaner' ? '🧹 Pro Cleaner' : '🏠 Customer';
-    const subject = `New ${roleLabel} Signup: ${fullName || email}`;
-
-    const infoItems = [
-      { label: 'Email', value: email },
-      { label: 'Name', value: fullName || 'Not provided' },
-      { label: 'Role', value: roleLabel },
-    ];
-
-    if (role === 'cleaner') {
-      infoItems.push(
-        { label: 'Business Name', value: businessName || 'Not provided' },
-        { label: 'Phone', value: phone || 'Not provided' },
-        { label: 'Zip Code', value: zipCode || 'Not provided' }
-      );
-    }
-
-    const html = wrapEmailTemplate(`
-      <h2 style="color: #1e40af; margin: 0 0 16px 0;">New Account Signup! 🎉</h2>
-      <p style="color: #374151; margin: 0 0 16px 0;">
-        A new <strong>${roleLabel}</strong> just signed up on Boss of Clean.
-      </p>
-      ${generateInfoBox(infoItems)}
-      <p style="color: #374151; margin: 16px 0 0 0;">
-        <a href="https://bossofclean.com/dashboard/admin" 
-           style="color: #2563eb; text-decoration: underline;">
-          View in Admin Dashboard →
-        </a>
-      </p>
-    `);
+    const subject = signupAdminEmailSubject(roleLabel, fullName, email);
+    const html = generateSignupAdminEmailHtml({ email, fullName, roleLabel, businessName, phone, zipCode });
 
     const result = await sendResendEmail({
       to: ADMIN_EMAIL,

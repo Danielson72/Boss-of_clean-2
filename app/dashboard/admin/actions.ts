@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/utils/logger'
-import { sendResendEmail, wrapEmailTemplate, generateButton } from '@/lib/email/resend'
+import { sendResendEmail, wrapEmailTemplate, generateButton, escapeHtml } from '@/lib/email/resend'
 
 const logger = createLogger({ file: 'app/dashboard/admin/actions' })
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com'
@@ -380,6 +380,8 @@ async function sendStatusEmail(
   status: 'approved' | 'rejected' | 'info_requested',
   reason?: string
 ): Promise<void> {
+  const escapedBusinessName = escapeHtml(businessName)
+  const escapedReason = escapeHtml(reason)
   const subjects = {
     approved: 'Your Application Has Been Approved!',
     rejected: 'Application Status Update',
@@ -392,7 +394,7 @@ async function sendStatusEmail(
     content = `
       <h2 style="color: #16a34a; font-size: 24px; margin: 0 0 8px 0;">Congratulations!</h2>
       <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-        Your business <strong>"${businessName}"</strong> has been approved on Boss of Clean.
+        Your business <strong>"${escapedBusinessName}"</strong> has been approved on Boss of Clean.
       </p>
 
       <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #16a34a;">
@@ -415,12 +417,12 @@ async function sendStatusEmail(
       </p>
 
       <p style="color: #374151; font-size: 16px; margin-bottom: 24px;">
-        Unfortunately, we are unable to approve your application for <strong>"${businessName}"</strong> at this time.
+        Unfortunately, we are unable to approve your application for <strong>"${escapedBusinessName}"</strong> at this time.
       </p>
 
       <div style="background: #fef2f2; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #dc2626;">
         <p style="margin: 0; color: #991b1b; font-weight: 600;">Reason:</p>
-        <p style="margin: 8px 0 0 0; color: #b91c1c;">${reason || 'Please contact support for more information.'}</p>
+        <p style="margin: 8px 0 0 0; color: #b91c1c;">${escapedReason || 'Please contact support for more information.'}</p>
       </div>
 
       <p style="color: #6b7280; font-size: 14px;">
@@ -431,12 +433,12 @@ async function sendStatusEmail(
     content = `
       <h2 style="color: #f59e0b; font-size: 24px; margin: 0 0 8px 0;">Additional Information Needed</h2>
       <p style="color: #6b7280; font-size: 16px; margin-bottom: 24px;">
-        We're reviewing your application for <strong>"${businessName}"</strong> and need a bit more information.
+        We're reviewing your application for <strong>"${escapedBusinessName}"</strong> and need a bit more information.
       </p>
 
       <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 20px 0; border-left: 4px solid #f59e0b;">
         <p style="margin: 0; color: #92400e; font-weight: 600;">What we need:</p>
-        <p style="margin: 8px 0 0 0; color: #78350f;">${reason || 'Please check your dashboard for details.'}</p>
+        <p style="margin: 8px 0 0 0; color: #78350f;">${escapedReason || 'Please check your dashboard for details.'}</p>
       </div>
 
       ${generateButton('Update Your Application', `${BASE_URL}/dashboard/pro/onboarding`, 'warning')}
