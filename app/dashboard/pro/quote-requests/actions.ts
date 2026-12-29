@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { sendQuoteResponseEmail } from '@/lib/email/notifications';
+import { sendLoggedEmail } from '@/lib/notifications/logged-email';
 import { createLogger } from '@/lib/utils/logger';
 
 const logger = createLogger({ file: 'dashboard/pro/quote-requests/actions' });
@@ -228,19 +229,28 @@ export async function respondToQuote(
     const customerFullName = customer?.full_name || null;
     const customerFirstName = quote.customer_first_name || null;
 
-    // Notify customer via email (fire-and-forget)
+    // Notify the customer by email. Awaited: a server action's work can be
+    // dropped once its response is sent.
     if (customerEmail) {
-      sendQuoteResponseEmail({
+      await sendLoggedEmail({
+        admin: adminSupabase,
+        eventType: 'quote_response',
+        recipientId: updatedQuote.customer_id,
+        recipientRole: 'customer',
         to: customerEmail,
-        customerName: customerFullName || 'Customer',
-        businessName: cleaner.business_name,
-        quoteAmount: price,
-        availabilityDate: availabilityDate || null,
-        message: message.trim(),
-        quoteId: quoteId,
-      }).catch((err) =>
-        logger.error('Failed to send quote response email', { function: 'respondToQuote' }, err)
-      );
+        quoteRequestId: quoteId,
+        dedupeParts: [cleaner.business_name, String(price)],
+        send: () =>
+          sendQuoteResponseEmail({
+            to: customerEmail,
+            customerName: customerFullName || 'Customer',
+            businessName: cleaner.business_name,
+            quoteAmount: price,
+            availabilityDate: availabilityDate || null,
+            message: message.trim(),
+            quoteId: quoteId,
+          }),
+      });
     }
 
     // Create in-app notification for admin (uses first name only, never last name)

@@ -5,6 +5,7 @@ import { createLogger } from '@/lib/utils/logger';
 import { proHasCapturedQuote } from '@/lib/lead-pii';
 import { scrubText } from '@/lib/pii-filter';
 import { sendQuoteAcceptedProEmail, sendQuoteAcceptedCustomerEmail } from '@/lib/email/notifications';
+import { sendLoggedEmail } from '@/lib/notifications/logged-email';
 import { notifyProQuoteAccepted, sendSMSIfEnabled } from '@/lib/sms/notifications';
 
 const logger = createLogger({ file: 'api/quotes/[id]/accept/route' });
@@ -241,20 +242,34 @@ export async function POST(
   ]);
 
   // Pro: email + consent-gated SMS. This is the moment before they pay the $30
-  // lead fee, so notify immediately. All non-blocking.
+  // lead fee, so notify immediately. Awaited below, before the response.
+  const sends: Promise<unknown>[] = [];
   if (proContact?.business_email) {
-    sendQuoteAcceptedProEmail({
-      to: proContact.business_email,
-      businessName,
-      quoteAmount: quotedPrice,
-      quoteId,
-    }).catch((err) => logger.error('Failed pro quote-accepted email', { function: 'POST' }, err));
+    sends.push(
+      sendLoggedEmail({
+        admin,
+        eventType: 'quote_accepted_pro',
+        recipientId: cleaner.user_id,
+        recipientRole: 'cleaner',
+        to: proContact.business_email,
+        quoteRequestId: quoteId,
+        send: () =>
+          sendQuoteAcceptedProEmail({
+            to: proContact.business_email,
+            businessName,
+            quoteAmount: quotedPrice,
+            quoteId,
+          }),
+      })
+    );
   }
   if (proContact?.business_phone) {
     // Routes through the #89 consent gate (fail-closed): no consent → no text.
-    sendSMSIfEnabled(() =>
-      notifyProQuoteAccepted(cleaner.user_id, proContact.business_phone, quotedPrice)
-    ).catch((err) => logger.error('Pro quote-accepted SMS error', { function: 'POST' }, err));
+    sends.push(
+      sendSMSIfEnabled(() =>
+        notifyProQuoteAccepted(cleaner.user_id, proContact.business_phone, quotedPrice)
+      ).catch((err) => logger.error('Pro quote-accepted SMS error', { function: 'POST' }, err))
+    );
   }
 
   // Customer: in-app + email confirmation explaining what happens next.
@@ -271,13 +286,25 @@ export async function POST(
   }
   const customerEmail = customer?.email;
   if (customerEmail) {
-    sendQuoteAcceptedCustomerEmail({
-      to: customerEmail,
-      customerName: (customer?.full_name as string) || 'there',
-      businessName,
-      quoteAmount: quotedPrice,
-    }).catch((err) => logger.error('Failed customer quote-accepted email', { function: 'POST' }, err));
+    sends.push(
+      sendLoggedEmail({
+        admin,
+        eventType: 'quote_accepted_customer',
+        recipientId: quote.customer_id,
+        recipientRole: 'customer',
+        to: customerEmail,
+        quoteRequestId: quoteId,
+        send: () =>
+          sendQuoteAcceptedCustomerEmail({
+            to: customerEmail,
+            customerName: (customer?.full_name as string) || 'there',
+            businessName,
+            quoteAmount: quotedPrice,
+          }),
+      })
+    );
   }
+  await Promise.allSettled(sends);
 
   logger.info('Quote accepted and booking confirmed', {
     function: 'POST',

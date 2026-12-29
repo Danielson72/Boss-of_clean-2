@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { sendNewMessageEmail } from '@/lib/email/new-message';
+import { sendLoggedEmail } from '@/lib/notifications/logged-email';
 import { rateLimitRoute, RATE_LIMITS } from '@/lib/middleware/rate-limit';
 import { createLogger } from '@/lib/utils/logger';
 import { notifyProNewMessage, notifyCustomerQuoteReceived, sendSMSIfEnabled } from '@/lib/sms/notifications';
@@ -403,20 +404,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to send message' }, { status: 500 });
   }
 
-  // Send email + SMS notifications in parallel (non-blocking)
+  // Email, SMS and the in-app row run in parallel and are awaited before the
+  // response: on Netlify anything still running after it is sent can be dropped.
   const notifications: Promise<unknown>[] = [];
-
-  if (recipientEmail) {
-    notifications.push(
-      sendNewMessageEmail({
-        recipientEmail,
-        recipientName,
-        senderName,
-        messagePreview: content.trim().substring(0, 100),
-        conversationId: actualConversationId!,
-      })
-    );
-  }
 
   // SMS notification: look up recipient's phone number. Also capture the
   // recipient's user_id so we can write an in-app notification row.
@@ -464,28 +454,53 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // In-app notification row for the recipient (service-role: writing to another
-  // user's notifications row). Fire-and-forget.
-  if (recipientUserId) {
-    const preview = content.trim().substring(0, 100);
-    createServiceRoleClient()
-      .from('notifications')
-      .insert({
-        user_id: recipientUserId,
-        type: 'new_message',
-        title: 'New message',
-        message: `${senderName}: ${preview}`,
-        action_url: '/dashboard/messages',
+  if (recipientEmail) {
+    notifications.push(
+      sendLoggedEmail({
+        admin: createServiceRoleClient(),
+        eventType: 'new_message',
+        recipientId: recipientUserId,
+        recipientRole: isCustomer ? 'cleaner' : 'customer',
+        to: recipientEmail,
+        dedupeParts: [message.id],
+        send: () =>
+          sendNewMessageEmail({
+            recipientEmail,
+            recipientName,
+            senderName,
+            messagePreview: content.trim().substring(0, 100),
+            conversationId: actualConversationId!,
+          }),
       })
-      .then(({ error }) => {
-        if (error) logger.error('Failed to create message notification', { function: 'POST' }, error);
-      });
+    );
   }
 
-  // Fire all notifications, never let failures break the response
-  Promise.allSettled(notifications).catch((err) =>
-    logger.error('Notification batch error', { function: 'POST' }, err)
-  );
+  // In-app notification row for the recipient (service-role: writing to another
+  // user's notifications row).
+  if (recipientUserId) {
+    const preview = content.trim().substring(0, 100);
+    notifications.push(
+      Promise.resolve(
+        createServiceRoleClient()
+          .from('notifications')
+          .insert({
+            user_id: recipientUserId,
+            type: 'new_message',
+            title: 'New message',
+            message: `${senderName}: ${preview}`,
+            action_url: '/dashboard/messages',
+          })
+      ).then(({ error }) => {
+        if (error) logger.error('Failed to create message notification', { function: 'POST' }, error);
+      })
+    );
+  }
+
+  // Wait for every notification; a failure never breaks the response.
+  const settled = await Promise.allSettled(notifications);
+  for (const r of settled) {
+    if (r.status === 'rejected') logger.error('Notification error', { function: 'POST' }, r.reason);
+  }
 
   return NextResponse.json({
     success: true,
