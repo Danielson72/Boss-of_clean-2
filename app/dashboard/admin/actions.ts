@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { createServiceRoleClient } from '@/lib/supabase/service-role'
+import { isSameSitePath } from '@/lib/admin/message-link'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/utils/logger'
 import { sendResendEmail, wrapEmailTemplate, generateButton } from '@/lib/email/resend'
@@ -519,7 +520,7 @@ export async function sendAdminMessage(input: AdminMessageInput): Promise<Action
   const actionUrl = (input.actionUrl ?? '').trim() || '/dashboard'
   if (!title || title.length > 80) return { success: false, error: 'Title is required (80 characters max).' }
   if (!message || message.length > 500) return { success: false, error: 'Message is required (500 characters max).' }
-  if (!actionUrl.startsWith('/') || actionUrl.startsWith('//')) {
+  if (!isSameSitePath(actionUrl)) {
     return { success: false, error: 'Link must be a page on this site, starting with /.' }
   }
 
@@ -530,16 +531,25 @@ export async function sendAdminMessage(input: AdminMessageInput): Promise<Action
     if (!UUID_RE.test(input.userId)) return { success: false, error: 'Invalid user.' }
     recipientIds = [input.userId]
   } else if (input.audience) {
-    let q = admin.from('users').select('id')
-    if (input.audience === 'pros') q = q.eq('role', 'cleaner')
-    else if (input.audience === 'customers') q = q.eq('role', 'customer')
-    else q = q.in('role', ['cleaner', 'customer'])
-    const { data, error } = await q
-    if (error) {
-      logger.error('Admin message audience lookup failed', { function: 'sendAdminMessage' }, error)
-      return { success: false, error: 'Could not load recipients.' }
+    const roles =
+      input.audience === 'pros' ? ['cleaner'] : input.audience === 'customers' ? ['customer'] : ['cleaner', 'customer']
+    // Page through users: a single select stops at the API's row limit.
+    const PAGE = 1000
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await admin
+        .from('users')
+        .select('id')
+        .in('role', roles)
+        .order('id')
+        .range(from, from + PAGE - 1)
+      if (error) {
+        logger.error('Admin message audience lookup failed', { function: 'sendAdminMessage' }, error)
+        return { success: false, error: 'Could not load recipients.' }
+      }
+      const page = (data ?? []) as { id: string }[]
+      recipientIds.push(...page.map((r) => r.id).filter((id) => id !== adminId))
+      if (page.length < PAGE) break
     }
-    recipientIds = (data ?? []).map((r: { id: string }) => r.id).filter((id) => id !== adminId)
   } else {
     return { success: false, error: 'Choose a recipient or audience.' }
   }
