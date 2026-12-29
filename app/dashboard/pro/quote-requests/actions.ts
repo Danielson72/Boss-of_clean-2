@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { sendQuoteResponseEmail } from '@/lib/email/notifications';
+import { sendQuoteResponseEmailResult } from '@/lib/email/notifications';
 import { sendLoggedEmail } from '@/lib/notifications/logged-email';
 import { createLogger } from '@/lib/utils/logger';
 
@@ -240,16 +240,19 @@ export async function respondToQuote(
         to: customerEmail,
         quoteRequestId: quoteId,
         dedupeParts: [cleaner.business_name, String(price)],
-        send: () =>
-          sendQuoteResponseEmail({
-            to: customerEmail,
-            customerName: customerFullName || 'Customer',
-            businessName: cleaner.business_name,
-            quoteAmount: price,
-            availabilityDate: availabilityDate || null,
-            message: message.trim(),
-            quoteId: quoteId,
-          }),
+        send: (opts) =>
+          sendQuoteResponseEmailResult(
+            {
+              to: customerEmail,
+              customerName: customerFullName || 'Customer',
+              businessName: cleaner.business_name,
+              quoteAmount: price,
+              availabilityDate: availabilityDate || null,
+              message: message.trim(),
+              quoteId: quoteId,
+            },
+            opts
+          ),
       });
     }
 

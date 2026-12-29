@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
-import { sendNewMessageEmail } from '@/lib/email/new-message';
+import { sendNewMessageEmailResult } from '@/lib/email/new-message';
 import { sendLoggedEmail } from '@/lib/notifications/logged-email';
 import { rateLimitRoute, RATE_LIMITS } from '@/lib/middleware/rate-limit';
 import { createLogger } from '@/lib/utils/logger';
@@ -463,14 +463,17 @@ export async function POST(request: NextRequest) {
         recipientRole: isCustomer ? 'cleaner' : 'customer',
         to: recipientEmail,
         dedupeParts: [message.id],
-        send: () =>
-          sendNewMessageEmail({
-            recipientEmail,
-            recipientName,
-            senderName,
-            messagePreview: content.trim().substring(0, 100),
-            conversationId: actualConversationId!,
-          }),
+        send: (opts) =>
+          sendNewMessageEmailResult(
+            {
+              recipientEmail,
+              recipientName,
+              senderName,
+              messagePreview: content.trim().substring(0, 100),
+              conversationId: actualConversationId!,
+            },
+            opts
+          ),
       })
     );
   }

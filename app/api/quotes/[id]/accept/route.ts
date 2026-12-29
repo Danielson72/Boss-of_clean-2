@@ -4,7 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { createLogger } from '@/lib/utils/logger';
 import { proHasCapturedQuote } from '@/lib/lead-pii';
 import { scrubText } from '@/lib/pii-filter';
-import { sendQuoteAcceptedProEmail, sendQuoteAcceptedCustomerEmail } from '@/lib/email/notifications';
+import { sendQuoteAcceptedProEmailResult, sendQuoteAcceptedCustomerEmailResult } from '@/lib/email/notifications';
 import { sendLoggedEmail } from '@/lib/notifications/logged-email';
 import { notifyProQuoteAccepted, sendSMSIfEnabled } from '@/lib/sms/notifications';
 
@@ -253,13 +253,16 @@ export async function POST(
         recipientRole: 'cleaner',
         to: proContact.business_email,
         quoteRequestId: quoteId,
-        send: () =>
-          sendQuoteAcceptedProEmail({
-            to: proContact.business_email,
-            businessName,
-            quoteAmount: quotedPrice,
-            quoteId,
-          }),
+        send: (opts) =>
+          sendQuoteAcceptedProEmailResult(
+            {
+              to: proContact.business_email,
+              businessName,
+              quoteAmount: quotedPrice,
+              quoteId,
+            },
+            opts
+          ),
       })
     );
   }
@@ -294,13 +297,16 @@ export async function POST(
         recipientRole: 'customer',
         to: customerEmail,
         quoteRequestId: quoteId,
-        send: () =>
-          sendQuoteAcceptedCustomerEmail({
-            to: customerEmail,
-            customerName: (customer?.full_name as string) || 'there',
-            businessName,
-            quoteAmount: quotedPrice,
-          }),
+        send: (opts) =>
+          sendQuoteAcceptedCustomerEmailResult(
+            {
+              to: customerEmail,
+              customerName: (customer?.full_name as string) || 'there',
+              businessName,
+              quoteAmount: quotedPrice,
+            },
+            opts
+          ),
       })
     );
   }

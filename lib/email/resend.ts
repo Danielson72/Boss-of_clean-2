@@ -38,6 +38,11 @@ export interface SendEmailParams {
   text?: string;
   from?: string;
   replyTo?: string;
+  /**
+   * Resend drops a second send with the same key for 24 hours, so a retry
+   * after a timeout cannot email the person twice.
+   */
+  idempotencyKey?: string;
 }
 
 export interface SendEmailResult {
@@ -50,17 +55,20 @@ export interface SendEmailResult {
  * Send an email using Resend
  */
 export async function sendResendEmail(params: SendEmailParams): Promise<SendEmailResult> {
-  const { to, subject, html, text, from = DEFAULT_FROM, replyTo } = params;
+  const { to, subject, html, text, from = DEFAULT_FROM, replyTo, idempotencyKey } = params;
 
   try {
-    const { data, error } = await getResend().emails.send({
-      from,
-      to: Array.isArray(to) ? to : [to],
-      subject,
-      html,
-      text,
-      replyTo,
-    });
+    const { data, error } = await getResend().emails.send(
+      {
+        from,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+        text,
+        replyTo,
+      },
+      idempotencyKey ? { idempotencyKey } : undefined
+    );
 
     if (error) {
       logger.error('Failed to send email', { to, subject }, error);

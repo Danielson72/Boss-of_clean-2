@@ -231,20 +231,26 @@ export async function sendNewLeadEmailWithResult(data: NewLeadEmailData): Promis
 /**
  * Send email notification to customer when cleaner responds
  */
-export async function sendQuoteResponseEmail(data: QuoteResponseEmailData): Promise<boolean> {
+export async function sendQuoteResponseEmailResult(
+  data: QuoteResponseEmailData,
+  opts: { idempotencyKey?: string } = {}
+): Promise<SendEmailResult> {
   logger.info('Sending quote response notification', {
     function: 'sendQuoteResponseEmail',
     to: data.to,
     quoteId: data.quoteId,
   });
 
-  const result = await sendResendEmail({
+  return sendResendEmail({
+    idempotencyKey: opts.idempotencyKey,
     to: data.to,
     subject: `${stripHeaderNewlines(data.businessName)} sent you a quote!`,
     html: generateQuoteResponseEmailHtml(data),
   });
+}
 
-  return result.success;
+export async function sendQuoteResponseEmail(data: QuoteResponseEmailData): Promise<boolean> {
+  return (await sendQuoteResponseEmailResult(data)).success;
 }
 
 /**
@@ -269,38 +275,50 @@ export async function sendQuoteConfirmationEmail(data: QuoteConfirmationEmailDat
 /**
  * Send "your quote was accepted" email to the pro.
  */
-export async function sendQuoteAcceptedProEmail(data: QuoteAcceptedProEmailData): Promise<boolean> {
+export async function sendQuoteAcceptedProEmailResult(
+  data: QuoteAcceptedProEmailData,
+  opts: { idempotencyKey?: string } = {}
+): Promise<SendEmailResult> {
   logger.info('Sending quote-accepted (pro) notification', {
     function: 'sendQuoteAcceptedProEmail',
     to: data.to,
     quoteId: data.quoteId,
   });
 
-  const result = await sendResendEmail({
+  return sendResendEmail({
+    idempotencyKey: opts.idempotencyKey,
     to: data.to,
     subject: 'Your quote was accepted — unlock the customer contact',
     html: generateQuoteAcceptedProEmailHtml(data),
   });
+}
 
-  return result.success;
+export async function sendQuoteAcceptedProEmail(data: QuoteAcceptedProEmailData): Promise<boolean> {
+  return (await sendQuoteAcceptedProEmailResult(data)).success;
 }
 
 /**
  * Send "you accepted a quote" confirmation email to the customer.
  */
-export async function sendQuoteAcceptedCustomerEmail(data: QuoteAcceptedCustomerEmailData): Promise<boolean> {
+export async function sendQuoteAcceptedCustomerEmailResult(
+  data: QuoteAcceptedCustomerEmailData,
+  opts: { idempotencyKey?: string } = {}
+): Promise<SendEmailResult> {
   logger.info('Sending quote-accepted (customer) confirmation', {
     function: 'sendQuoteAcceptedCustomerEmail',
     to: data.to,
   });
 
-  const result = await sendResendEmail({
+  return sendResendEmail({
+    idempotencyKey: opts.idempotencyKey,
     to: data.to,
     subject: `You accepted ${stripHeaderNewlines(data.businessName)}'s quote`,
     html: generateQuoteAcceptedCustomerEmailHtml(data),
   });
+}
 
-  return result.success;
+export async function sendQuoteAcceptedCustomerEmail(data: QuoteAcceptedCustomerEmailData): Promise<boolean> {
+  return (await sendQuoteAcceptedCustomerEmailResult(data)).success;
 }
 
 /**
