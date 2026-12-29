@@ -12,3 +12,11 @@ node_bundler = "esbuild"
 
 [[plugins]]
 package = "@netlify/plugin-nextjs"
+
+# Static files skip next.config.js headers on Netlify, so the hashed phone hero
+# clip gets its long-lived cache header here. Exact path only: a new clip ships
+# under a new name.
+[[headers]]
+  for = "/videos/boc-hero-office-m.9b623342.mp4"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

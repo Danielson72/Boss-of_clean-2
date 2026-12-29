@@ -43,6 +43,12 @@ const nextConfig = {
         source: '/(.*)',
         headers: securityHeaders,
       },
+      {
+        // Same-origin hero clip for phones. Immutable only for this exact
+        // content-hashed file; a new clip ships under a new name.
+        source: '/videos/boc-hero-office-m.9b623342.mp4',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
     ]
   },
   async redirects() {
