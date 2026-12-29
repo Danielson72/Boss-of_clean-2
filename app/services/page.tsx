@@ -156,7 +156,7 @@ export default function ServicesPage() {
           </h2>
           <p className="text-blue-100 text-lg mb-8 max-w-2xl mx-auto">
             Search thousands of residential &amp; commercial service pros in Florida.
-            Compare quotes and book in minutes.
+            Request free quotes and compare them in one place.
           </p>
           <Link
             href="/search"

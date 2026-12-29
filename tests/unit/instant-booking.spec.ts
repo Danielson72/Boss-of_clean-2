@@ -79,3 +79,41 @@ test.describe('instant booking entry points', () => {
     expect(page).toContain('href="/quote-request"');
   });
 });
+
+test.describe('public copy while instant booking is off', () => {
+  test('city and pro pages do not promise online booking', () => {
+    const city = read('app/[city]/page.tsx');
+    expect(city).not.toMatch(/Book online in minutes/);
+    expect(city).not.toContain('<p className="font-medium">Instant Booking</p>');
+
+    const pro = read('app/cleaner/[slug]/page.tsx');
+    expect(pro).not.toContain('Book now!');
+  });
+
+  test('no public page or search description promises booking now, today, online or in minutes', () => {
+    const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+    const { join, relative } = require('node:path') as typeof import('node:path');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(tsx?|mdx?)$/.test(name)) files.push(full);
+      }
+    };
+    walk(resolve(process.cwd(), 'app'));
+    walk(resolve(process.cwd(), 'lib/seo'));
+    const promise = /\bbook(?:ing)? (?:online|now|today|in minutes|instantly)\b/i;
+    const hits = files
+      .map((f) => relative(process.cwd(), f).split('\\').join('/'))
+      .filter((f) => !/^app\/(api|dashboard|book)\//.test(f))
+      .filter((f) => promise.test(read(f)));
+    expect(hits).toEqual([]);
+  });
+
+  test('search treats instant booking as available today only through the site-wide flag', () => {
+    const search = read('app/search/page.tsx');
+    expect(search).toContain("filters.availability === 'today' && canInstantBook(c.instant_booking)");
+    expect(search).not.toMatch(/filters\.availability === 'today' && c\.instant_booking\)/);
+  });
+});

@@ -22,6 +22,7 @@ import { useSearchHistory } from '@/lib/hooks/useSearchHistory';
 import { useServiceCategories } from '@/lib/hooks/useServiceCategories';
 import { haversineDistance, type ZipCoordinates } from '@/lib/utils/distance';
 import { createLogger } from '@/lib/utils/logger';
+import { canInstantBook } from '@/lib/booking/instant-booking';
 
 const logger = createLogger({ file: 'app/search/page.tsx' });
 
@@ -160,7 +161,7 @@ export default function SearchPage() {
 
         filteredData = filteredData.filter((cleaner) => {
           const c = cleaner as CleanerData;
-          if (filters.availability === 'today' && c.instant_booking) {
+          if (filters.availability === 'today' && canInstantBook(c.instant_booking)) {
             return true;
           }
 

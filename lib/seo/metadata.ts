@@ -183,7 +183,7 @@ export function generateLocationMetadata(
   if (cleanerCount && cleanerCount > 0) {
     description += ` Browse ${cleanerCount}+ residential & commercial service pros.`;
   }
-  description += ' Compare prices, read reviews, and book today. Purrfection is our Standard.';
+  description += ' Compare prices, read reviews, and request free quotes. Purrfection is our Standard.';
 
   const citySlug = city.toLowerCase().replace(/\s+/g, '-');
 

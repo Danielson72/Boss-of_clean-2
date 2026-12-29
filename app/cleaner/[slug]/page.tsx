@@ -158,7 +158,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return {
     // Layout title template appends "| Boss of Clean".
     title: `${cleaner.business_name} | Professional Cleaning Services`,
-    description: cleaner.business_description || `${cleaner.business_name} offers professional cleaning services in ${cleaner.city || 'Florida'}. ${cleaner.years_experience}+ years experience. Book now!`,
+    description: cleaner.business_description || `${cleaner.business_name} offers professional cleaning services in ${cleaner.city || 'Florida'}. ${cleaner.years_experience}+ years experience. Request a free quote.`,
     openGraph: {
       title: cleaner.business_name,
       description: cleaner.business_description,

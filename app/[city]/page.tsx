@@ -264,9 +264,9 @@ export default async function CityPage({ params }: CityPageProps) {
                   <li className="flex items-start gap-3">
                     <Clock className="h-6 w-6 text-green-400 flex-shrink-0" />
                     <div>
-                      <p className="font-medium">Instant Booking</p>
+                      <p className="font-medium">Free Quotes</p>
                       <p className="text-sm text-blue-200">
-                        Book online in minutes, no phone calls needed
+                        Tell local pros what you need and compare their quotes
                       </p>
                     </div>
                   </li>
@@ -540,7 +540,7 @@ export default async function CityPage({ params }: CityPageProps) {
             </h2>
             <p className="text-xl text-blue-100 mb-8">
               Compare quotes from top-rated professionals in {city.county} County.
-              Book online in minutes!
+              Request free quotes in minutes!
             </p>
             <div className="flex flex-wrap justify-center gap-4">
               <Link
