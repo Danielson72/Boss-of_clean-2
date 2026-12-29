@@ -8,17 +8,22 @@ import { createLogger } from '@/lib/utils/logger';
 // sent, so a fire-and-forget send can be dropped with nothing recorded (the
 // 2026-09-16 new-lead incident; see lib/notifications/new-lead.ts).
 //
-// - A notification_logs row is written first in a pessimistic "failed" state,
-//   then updated with the real outcome, so a crash between the two still
-//   leaves a record.
-// - Every step has its own time limit and every error is caught: this never
-//   throws and never holds a request longer than the sum of the limits, so a
-//   business action that already succeeded can report success honestly.
-// - The send carries a Resend idempotency key built from the event. Resend
-//   drops a repeat with the same key for 24 hours, so a retry after a timeout
-//   (when the first email may still arrive) cannot email the person twice.
-//   The pre-send check for an earlier "dispatched" row is best effort only:
-//   it is not atomic, which is why the key matters.
+// Recording, by stable event identity (dedupe_hash):
+// - The row is written first as 'queued' with a note: the outcome is not yet
+//   known. It becomes 'dispatched' (Resend accepted it, with its id) or
+//   'failed' (Resend refused it, with its reason). A send that times out stays
+//   'queued' with "outcome unknown": that is an indeterminate result, not a
+//   confirmed failure.
+// - A late answer from Resend or a late row insert still updates the row if the
+//   function is still running (best effort; Netlify may freeze it first).
+// - Reconciliation: the next send of the same event finds the 'queued' row and
+//   reuses it, and sends with the same Resend idempotency key. Resend replays
+//   the first accepted send's id instead of emailing twice (24-hour window), so
+//   the row ends 'dispatched' with the real id. An event already 'dispatched'
+//   in the last 24 hours is not sent again. The lookup is not atomic; the
+//   idempotency key is what stops a double email.
+// - Every step is caught and time limited, so this never throws and never holds
+//   a request longer than the sum of the limits.
 // "dispatched" means Resend accepted the email, not that it reached the inbox.
 // Free of Next.js imports so it can be tested with fake clients.
 
@@ -33,7 +38,7 @@ export interface LoggedEmailLimits {
   sendMs: number;
 }
 
-export const DEFAULT_LIMITS: LoggedEmailLimits = { logMs: 1500, sendMs: 4500 };
+export const DEFAULT_LIMITS: LoggedEmailLimits = { logMs: 1500, sendMs: 4000 };
 
 export interface LoggedEmailInput {
   /** Service-role client: notification_logs is written for another user. */
@@ -50,24 +55,27 @@ export interface LoggedEmailInput {
   limits?: Partial<LoggedEmailLimits>;
 }
 
-export type LoggedEmailOutcome = 'dispatched' | 'failed' | 'duplicate';
+/** 'unknown': the send timed out, so it may or may not have been accepted. */
+export type LoggedEmailOutcome = 'dispatched' | 'failed' | 'unknown' | 'duplicate';
 
-const DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const WINDOW_MS = 24 * 60 * 60 * 1000;
+export const UNKNOWN_NOTE = 'Outcome unknown: the send did not answer in time. A retry of this event reuses the same idempotency key.';
+const PENDING_NOTE = 'Outcome not recorded yet; check server logs before retrying.';
 
-class TimedOut extends Error {}
+const TIMED_OUT = Symbol('timed out');
 
-async function within<T>(ms: number, what: string, work: () => PromiseLike<T>): Promise<T> {
+/** Race work against a limit, keeping the original promise for a late answer. */
+function race<T>(ms: number, work: () => PromiseLike<T>): { first: Promise<T | typeof TIMED_OUT>; late: Promise<T> } {
+  const late = Promise.resolve().then(work);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Promise.resolve().then(work),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new TimedOut(`${what} timed out after ${ms} ms`)), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  const first = Promise.race([
+    late,
+    new Promise<typeof TIMED_OUT>((r) => {
+      timer = setTimeout(() => r(TIMED_OUT), ms);
+    }),
+  ]).finally(() => timer && clearTimeout(timer));
+  late.catch(() => {}); // a late rejection is handled where it matters
+  return { first, late };
 }
 
 function hourBucket(d: Date): string {
@@ -77,12 +85,19 @@ function hourBucket(d: Date): string {
 }
 
 export function loggedEmailKey(input: Pick<LoggedEmailInput, 'eventType' | 'quoteRequestId' | 'recipientId' | 'to' | 'dedupeParts'>): string {
-  const hash = createHash('sha256')
+  return createHash('sha256')
     .update(
       [input.eventType, input.quoteRequestId ?? '', input.recipientId ?? input.to, 'email', ...(input.dedupeParts ?? [])].join('|')
     )
     .digest('hex');
-  return hash;
+}
+
+type Patch = Record<string, unknown>;
+
+function patchFor(result: SendEmailResult, at: string): Patch {
+  return result.success
+    ? { delivery_state: 'dispatched', dispatched_at: at, provider_message_id: result.id ?? null, failed_at: null, provider_response_raw: null }
+    : { delivery_state: 'failed', failed_at: at, provider_response_raw: { error: result.error ?? 'unknown' } };
 }
 
 export async function sendLoggedEmail(input: LoggedEmailInput): Promise<LoggedEmailOutcome> {
@@ -91,33 +106,56 @@ export async function sendLoggedEmail(input: LoggedEmailInput): Promise<LoggedEm
   const dedupeHash = loggedEmailKey(input);
   const idempotencyKey = `${input.eventType}/${dedupeHash}`;
   const ctx = { function: 'sendLoggedEmail', eventType: input.eventType };
+
+  const update = async (id: string, patch: Patch, what: string) => {
+    try {
+      const r = race(limits.logMs, () => input.admin.from('notification_logs').update(patch).eq('id', id));
+      const res = await r.first;
+      if (res === TIMED_OUT) throw new Error(`${what} timed out after ${limits.logMs} ms`);
+      if ((res as { error: unknown }).error) throw (res as { error: unknown }).error;
+    } catch (err) {
+      logger.error(`Failed to ${what}`, { ...ctx, logId: id }, err);
+    }
+  };
+
   let logId: string | null = null;
+  let lateInsert: Promise<string | null> | null = null;
 
   if (input.recipientId) {
-    // Best-effort repeat check (see header).
+    // 1. Earlier record of this same event?
     try {
-      const since = new Date(now().getTime() - DUPLICATE_WINDOW_MS).toISOString();
-      const { data, error } = await within<{ data: unknown; error: unknown }>(limits.logMs, 'duplicate check', () =>
+      const since = new Date(now().getTime() - WINDOW_MS).toISOString();
+      const r = race(limits.logMs, () =>
         input.admin
           .from('notification_logs')
-          .select('id')
+          .select('id, delivery_state')
           .eq('dedupe_hash', dedupeHash)
-          .eq('delivery_state', 'dispatched')
+          .in('delivery_state', ['dispatched', 'queued'])
           .gte('created_at', since)
-          .limit(1)
+          .order('created_at', { ascending: false })
+          .limit(5)
       );
+      const res = await r.first;
+      if (res === TIMED_OUT) throw new Error(`duplicate check timed out after ${limits.logMs} ms`);
+      const { data, error } = res as { data: { id: string; delivery_state: string }[] | null; error: unknown };
       if (error) throw error;
-      if (Array.isArray(data) && data.length > 0) {
+      if ((data ?? []).some((row) => row.delivery_state === 'dispatched')) {
         logger.info('Email already dispatched for this event; not sent again', ctx);
         return 'duplicate';
+      }
+      const pending = (data ?? []).find((row) => row.delivery_state === 'queued');
+      if (pending) {
+        logId = pending.id; // reconcile this row instead of adding another
+        logger.info('Reusing an unresolved record for this event', { ...ctx, logId });
       }
     } catch (err) {
       logger.error('Duplicate check failed; sending with the idempotency key', ctx, err);
     }
 
-    const ts = now();
-    try {
-      const { data, error } = await within<{ data: unknown; error: unknown }>(limits.logMs, 'log insert', () =>
+    // 2. New record, unless one is being reconciled.
+    if (!logId) {
+      const ts = now();
+      const r = race(limits.logMs, () =>
         input.admin
           .from('notification_logs')
           .insert({
@@ -131,56 +169,67 @@ export async function sendLoggedEmail(input: LoggedEmailInput): Promise<LoggedEm
             dedupe_hash: dedupeHash,
             bucket_window_iso: hourBucket(ts),
             provider: 'resend',
-            delivery_state: 'failed',
-            failed_at: ts.toISOString(),
-            provider_response_raw: { error: 'Dispatch outcome not recorded; check server logs before retrying.' },
+            delivery_state: 'queued',
+            provider_response_raw: { note: PENDING_NOTE },
           })
           .select('id')
           .single()
       );
-      if (error || !data) throw error ?? new Error('Log insert returned no row');
-      logId = (data as { id: string }).id;
-    } catch (err) {
-      logger.error('Failed to write notification_logs row; sending anyway', ctx, err);
+      const idOf = (res: unknown): string | null => {
+        const { data, error } = (res ?? {}) as { data?: { id?: string } | null; error?: unknown };
+        if (error) throw error;
+        return data?.id ?? null;
+      };
+      try {
+        const res = await r.first;
+        if (res === TIMED_OUT) {
+          logger.error('Log insert timed out; sending anyway', ctx);
+          lateInsert = r.late.then(idOf).catch(() => null);
+        } else {
+          logId = idOf(res);
+          if (!logId) logger.error('Log insert returned no row; sending anyway', ctx);
+        }
+      } catch (err) {
+        logger.error('Failed to write notification_logs row; sending anyway', ctx, err);
+      }
     }
   } else {
     logger.warn('Email sent without a delivery record: recipient id unknown', ctx);
   }
 
-  let result: SendEmailResult;
+  // 3. Send.
+  const s = race(limits.sendMs, () => input.send({ idempotencyKey }));
+  let result: SendEmailResult | null;
   try {
-    result = await within(limits.sendMs, 'email send', () => input.send({ idempotencyKey }));
+    const res = await s.first;
+    result = res === TIMED_OUT ? null : res;
   } catch (err) {
-    result = {
-      success: false,
-      error:
-        err instanceof TimedOut
-          ? `${err.message}; the email may still arrive, and a retry reuses the same idempotency key`
-          : err instanceof Error
-            ? err.message
-            : String(err),
-    };
+    result = { success: false, error: err instanceof Error ? err.message : String(err) };
   }
-  if (!result.success) logger.error('Email send failed', { ...ctx, error: result.error });
 
-  if (logId) {
-    const doneAt = now().toISOString();
-    try {
-      const { error } = await within<{ error: unknown }>(limits.logMs, 'log update', () =>
-        input.admin
-          .from('notification_logs')
-          .update(
-            result.success
-              ? { delivery_state: 'dispatched', dispatched_at: doneAt, provider_message_id: result.id ?? null, failed_at: null, provider_response_raw: null }
-              : { delivery_state: 'failed', failed_at: doneAt, provider_response_raw: { error: result.error ?? 'unknown' } }
-          )
-          .eq('id', logId)
-      );
-      if (error) throw error;
-    } catch (err) {
-      logger.error('Failed to update notification_logs state', { ...ctx, logId }, err);
+  // 4. Record. A late Resend answer or late insert still lands if it can.
+  const settle = async (final: SendEmailResult) => {
+    const at = now().toISOString();
+    if (logId) return update(logId, patchFor(final, at), 'update notification_logs state');
+    if (lateInsert) {
+      const id = await lateInsert;
+      if (id) return update(id, patchFor(final, at), 'update late notification_logs row');
     }
+  };
+
+  if (result === null) {
+    logger.error('Email send timed out; outcome unknown', ctx);
+    if (logId) await update(logId, { delivery_state: 'queued', provider_response_raw: { note: UNKNOWN_NOTE } }, 'mark outcome unknown');
+    void s.late
+      .then((late) => settle(late), (err) => settle({ success: false, error: err instanceof Error ? err.message : String(err) }))
+      .catch(() => {});
+    return 'unknown';
   }
 
+  if (!result.success) logger.error('Email send failed', { ...ctx, error: result.error });
+  if (logId || lateInsert) {
+    if (logId) await settle(result);
+    else void settle(result).catch(() => {});
+  }
   return result.success ? 'dispatched' : 'failed';
 }

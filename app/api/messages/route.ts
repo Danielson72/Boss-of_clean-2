@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { sendNewMessageEmailResult } from '@/lib/email/new-message';
 import { sendLoggedEmail } from '@/lib/notifications/logged-email';
+import { POST_COMMIT_DEADLINE_MS, settleWithin } from '@/lib/notifications/post-commit';
+import { findRecentDuplicateMessage } from '@/lib/messages/recent-duplicate';
 import { rateLimitRoute, RATE_LIMITS } from '@/lib/middleware/rate-limit';
 import { createLogger } from '@/lib/utils/logger';
 import { notifyProNewMessage, notifyCustomerQuoteReceived, sendSMSIfEnabled } from '@/lib/sms/notifications';
@@ -387,6 +389,24 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // A retry of a send that already saved returns the saved message and does
+  // not notify again.
+  if (actualConversationId) {
+    const existing = await findRecentDuplicateMessage(supabase, {
+      conversationId: actualConversationId,
+      senderId: user.id,
+      content: content.trim(),
+    });
+    if (existing) {
+      return NextResponse.json({
+        success: true,
+        messageId: existing.id,
+        conversationId: actualConversationId,
+        duplicate: true,
+      });
+    }
+  }
+
   // Create the message
   const { data: message, error: msgError } = await supabase
     .from('messages')
@@ -404,106 +424,106 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to send message' }, { status: 500 });
   }
 
-  // Email, SMS and the in-app row run in parallel and are awaited before the
-  // response: on Netlify anything still running after it is sent can be dropped.
-  const notifications: Promise<unknown>[] = [];
+  // Everything after the saved message (lookups, email, SMS, in-app row) runs
+  // under one deadline: awaited, because Netlify can drop work left running,
+  // but never long enough to turn a saved message into a failed request.
+  const notifyRecipient = async () => {
+    const notifications: Promise<unknown>[] = [];
 
-  // SMS notification: look up recipient's phone number. Also capture the
-  // recipient's user_id so we can write an in-app notification row.
-  let recipientUserId: string | null = null;
-  if (isCustomer && recipientProId) {
-    // Customer sent message to cleaner — notify the cleaner via SMS
-    const { data: cleanerSms } = await createServiceRoleClient()
-      .from('pros')
-      .select('business_phone, user_id')
-      .eq('id', recipientProId)
-      .single();
-
-    if (cleanerSms?.user_id) recipientUserId = cleanerSms.user_id;
-
-    if (cleanerSms?.business_phone && cleanerSms?.user_id) {
-      notifications.push(
-        sendSMSIfEnabled(() =>
-          notifyProNewMessage(cleanerSms.user_id, cleanerSms.business_phone, senderName)
-        )
-      );
-    }
-  } else if (!isCustomer && actualConversationId) {
-    // Cleaner sent message to customer — notify the customer via SMS
-    const { data: conv } = await supabase
-      .from('conversations')
-      .select('customer_id')
-      .eq('id', actualConversationId)
-      .single();
-
-    if (conv?.customer_id) {
-      recipientUserId = conv.customer_id;
-      const { data: customerUser } = await createServiceRoleClient()
-        .from('users')
-        .select('phone')
-        .eq('id', conv.customer_id)
+    // SMS notification: look up recipient's phone number. Also capture the
+    // recipient's user_id so we can write an in-app notification row.
+    let recipientUserId: string | null = null;
+    if (isCustomer && recipientProId) {
+      // Customer sent message to cleaner — notify the cleaner via SMS
+      const { data: cleanerSms } = await createServiceRoleClient()
+        .from('pros')
+        .select('business_phone, user_id')
+        .eq('id', recipientProId)
         .single();
 
-      if (customerUser?.phone) {
+      if (cleanerSms?.user_id) recipientUserId = cleanerSms.user_id;
+
+      if (cleanerSms?.business_phone && cleanerSms?.user_id) {
         notifications.push(
           sendSMSIfEnabled(() =>
-            notifyCustomerQuoteReceived(conv.customer_id, customerUser.phone, senderName, 'message')
+            notifyProNewMessage(cleanerSms.user_id, cleanerSms.business_phone, senderName)
           )
         );
       }
+    } else if (!isCustomer && actualConversationId) {
+      // Cleaner sent message to customer — notify the customer via SMS
+      const { data: conv } = await supabase
+        .from('conversations')
+        .select('customer_id')
+        .eq('id', actualConversationId)
+        .single();
+
+      if (conv?.customer_id) {
+        recipientUserId = conv.customer_id;
+        const { data: customerUser } = await createServiceRoleClient()
+          .from('users')
+          .select('phone')
+          .eq('id', conv.customer_id)
+          .single();
+
+        if (customerUser?.phone) {
+          notifications.push(
+            sendSMSIfEnabled(() =>
+              notifyCustomerQuoteReceived(conv.customer_id, customerUser.phone, senderName, 'message')
+            )
+          );
+        }
+      }
     }
-  }
 
-  if (recipientEmail) {
-    notifications.push(
-      sendLoggedEmail({
-        admin: createServiceRoleClient(),
-        eventType: 'new_message',
-        recipientId: recipientUserId,
-        recipientRole: isCustomer ? 'cleaner' : 'customer',
-        to: recipientEmail,
-        dedupeParts: [message.id],
-        send: (opts) =>
-          sendNewMessageEmailResult(
-            {
-              recipientEmail,
-              recipientName,
-              senderName,
-              messagePreview: content.trim().substring(0, 100),
-              conversationId: actualConversationId!,
-            },
-            opts
-          ),
-      })
-    );
-  }
+    if (recipientEmail) {
+      notifications.push(
+        sendLoggedEmail({
+          admin: createServiceRoleClient(),
+          eventType: 'new_message',
+          recipientId: recipientUserId,
+          recipientRole: isCustomer ? 'cleaner' : 'customer',
+          to: recipientEmail,
+          dedupeParts: [message.id],
+          send: (opts) =>
+            sendNewMessageEmailResult(
+              {
+                recipientEmail,
+                recipientName,
+                senderName,
+                messagePreview: content.trim().substring(0, 100),
+                conversationId: actualConversationId!,
+              },
+              opts
+            ),
+        })
+      );
+    }
 
-  // In-app notification row for the recipient (service-role: writing to another
-  // user's notifications row).
-  if (recipientUserId) {
-    const preview = content.trim().substring(0, 100);
-    notifications.push(
-      Promise.resolve(
-        createServiceRoleClient()
-          .from('notifications')
-          .insert({
-            user_id: recipientUserId,
-            type: 'new_message',
-            title: 'New message',
-            message: `${senderName}: ${preview}`,
-            action_url: '/dashboard/messages',
-          })
-      ).then(({ error }) => {
-        if (error) logger.error('Failed to create message notification', { function: 'POST' }, error);
-      })
-    );
-  }
+    // In-app notification row for the recipient (service-role: writing to another
+    // user's notifications row).
+    if (recipientUserId) {
+      const preview = content.trim().substring(0, 100);
+      notifications.push(
+        Promise.resolve(
+          createServiceRoleClient()
+            .from('notifications')
+            .insert({
+              user_id: recipientUserId,
+              type: 'new_message',
+              title: 'New message',
+              message: `${senderName}: ${preview}`,
+              action_url: '/dashboard/messages',
+            })
+        ).then(({ error }) => {
+          if (error) logger.error('Failed to create message notification', { function: 'POST' }, error);
+        })
+      );
+    }
 
-  // Wait for every notification; a failure never breaks the response.
-  const settled = await Promise.allSettled(notifications);
-  for (const r of settled) {
-    if (r.status === 'rejected') logger.error('Notification error', { function: 'POST' }, r.reason);
-  }
+    await Promise.allSettled(notifications);
+  };
+  await settleWithin([notifyRecipient], POST_COMMIT_DEADLINE_MS, { function: 'POST', messageId: message.id });
 
   return NextResponse.json({
     success: true,

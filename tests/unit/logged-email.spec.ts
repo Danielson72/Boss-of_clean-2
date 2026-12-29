@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loggedEmailKey, sendLoggedEmail } from '../../lib/notifications/logged-email';
+import { settleWithin } from '../../lib/notifications/post-commit';
+import { findRecentDuplicateMessage } from '../../lib/messages/recent-duplicate';
+import * as n from '../../lib/email/notifications';
+import * as m from '../../lib/email/new-message';
 
 type Row = Record<string, unknown>;
 type Mode = 'ok' | 'error' | 'reject' | 'hang';
@@ -26,11 +30,19 @@ function fakeAdmin(opts: { insert?: Mode; update?: Mode; select?: Mode; existing
           const filters: Record<string, unknown> = {};
           const q = {
             eq(col: string, v: unknown) { filters[col] = v; return q; },
+            in(col: string, vs: unknown[]) { filters[col] = { in: vs }; return q; },
             gte() { return q; },
+            order() { return q; },
             limit: () => {
               calls.push('select');
               return run(opts.select, () => ({
-                data: rows.filter((r) => Object.entries(filters).every(([k, v]) => r[k] === v)).slice(0, 1),
+                data: rows
+                  .filter((r) =>
+                    Object.entries(filters).every(([k, v]) =>
+                      v && typeof v === 'object' && 'in' in (v as object) ? (v as { in: unknown[] }).in.includes(r[k]) : r[k] === v
+                    )
+                  )
+                  .slice(0, 5),
                 error: null,
               }));
             },
@@ -129,12 +141,50 @@ test.describe('sendLoggedEmail', () => {
     }
   });
 
-  test('a send that never answers times out, is recorded as failed and says it may still arrive', async () => {
+  test('a send that never answers is recorded as unknown, not as a failure', async () => {
     const { admin, rows } = fakeAdmin();
     const started = Date.now();
-    expect(await sendLoggedEmail({ ...base, admin, send: never })).toBe('failed');
+    expect(await sendLoggedEmail({ ...base, admin, send: never })).toBe('unknown');
     expect(Date.now() - started).toBeLessThan(1000);
-    expect(String((rows[0].provider_response_raw as Row).error)).toContain('may still arrive');
+    expect(rows[0].delivery_state).toBe('queued');
+    expect(String((rows[0].provider_response_raw as Row).note)).toContain('Outcome unknown');
+  });
+
+  test('a late acceptance after the time limit still lands on the row with its id', async () => {
+    const { admin, rows } = fakeAdmin();
+    let accept!: (r: { success: boolean; id: string }) => void;
+    const send = () => new Promise<{ success: boolean; id: string }>((r) => { accept = r; });
+    expect(await sendLoggedEmail({ ...base, admin, send })).toBe('unknown');
+    accept({ success: true, id: 'resend-late' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(rows[0]).toMatchObject({ delivery_state: 'dispatched', provider_message_id: 'resend-late' });
+  });
+
+  test('a late row insert still gets the final outcome', async () => {
+    const { admin, rows } = fakeAdmin();
+    let releaseInsert!: () => void;
+    const gate = new Promise<void>((r) => { releaseInsert = r; });
+    const slow = admin as unknown as { from: (t: string) => { insert: (row: Row) => unknown } };
+    const realFrom = slow.from.bind(slow);
+    (slow as { from: unknown }).from = (t: string) => {
+      const api = realFrom(t) as Record<string, unknown> & { insert: (row: Row) => { select: () => { single: () => Promise<unknown> } } };
+      const realInsert = api.insert;
+      return { ...api, insert: (row: Row) => ({ select: () => ({ single: async () => { await gate; return realInsert(row).select().single(); } }) }) };
+    };
+    expect(await sendLoggedEmail({ ...base, admin, send: async () => ({ success: true, id: 'resend-2' }) })).toBe('dispatched');
+    releaseInsert();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(rows[0]).toMatchObject({ delivery_state: 'dispatched', provider_message_id: 'resend-2' });
+  });
+
+  test('a retry reconciles the unknown row with the same idempotency key instead of adding one', async () => {
+    const { admin, rows } = fakeAdmin();
+    const keys: string[] = [];
+    expect(await sendLoggedEmail({ ...base, admin, send: (o) => { keys.push(o.idempotencyKey); return never(); } })).toBe('unknown');
+    expect(await sendLoggedEmail({ ...base, admin, send: async (o) => { keys.push(o.idempotencyKey); return { success: true, id: 'resend-replayed' }; } })).toBe('dispatched');
+    expect(keys[0]).toBe(keys[1]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ delivery_state: 'dispatched', provider_message_id: 'resend-replayed' });
   });
 
   test('a repeat of an event already dispatched is not sent again', async () => {
@@ -163,8 +213,6 @@ test.describe('real send functions report the provider result', () => {
     const saved = process.env.RESEND_API_KEY;
     delete process.env.RESEND_API_KEY;
     try {
-      const n = await import('../../lib/email/notifications');
-      const m = await import('../../lib/email/new-message');
       for (const r of [
         await n.sendQuoteResponseEmailResult({ to: 'a@example.com', customerName: 'A', businessName: 'B', quoteAmount: 1, availabilityDate: null, message: 'm', quoteId: 'q' }, { idempotencyKey: 'k' }),
         await n.sendQuoteAcceptedProEmailResult({ to: 'a@example.com', businessName: 'B', quoteAmount: 1, quoteId: 'q' }),
@@ -204,4 +252,55 @@ test.describe('quote, accept and message emails are awaited and recorded', () =>
       expect(src).not.toMatch(/^\s+Promise\.allSettled\(notifications\)\.catch/m);
     });
   }
+});
+
+test.describe('post-commit deadline and message retries', () => {
+  test('stalled SMS, database or email work cannot hold the request past the deadline', async () => {
+    const started = Date.now();
+    let fastDone = false;
+    const outcome = await settleWithin(
+      [never(), () => never(), async () => { fastDone = true; }, Promise.reject(new Error('sms down'))],
+      60,
+      { test: true }
+    );
+    expect(outcome).toBe('deadline');
+    expect(fastDone).toBe(true);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(await settleWithin([async () => 1], 60, {})).toBe('settled');
+  });
+
+  test('a retried message send finds the saved message', async () => {
+    const saved = { id: 'msg-1', created_at: '2026-12-29T16:00:00Z', conversation_id: 'c1', sender_id: 'u1', content: 'Can you come Tuesday?' };
+    const seen: Record<string, unknown> = {};
+    const client = {
+      from: (t: string) => {
+        expect(t).toBe('messages');
+        const q = {
+          select: () => q,
+          eq: (k: string, v: unknown) => { seen[k] = v; return q; },
+          gte: (k: string, v: unknown) => { seen[k] = v; return q; },
+          order: () => q,
+          limit: async () => ({
+            data: [saved].filter((m) => m.conversation_id === seen.conversation_id && m.sender_id === seen.sender_id && m.content === seen.content),
+            error: null,
+          }),
+        };
+        return q;
+      },
+    } as unknown as SupabaseClient;
+    const now = () => new Date('2026-12-29T16:00:10Z');
+    expect(await findRecentDuplicateMessage(client, { conversationId: 'c1', senderId: 'u1', content: 'Can you come Tuesday?', now })).toEqual(saved);
+    expect(seen.created_at).toBe('2026-12-29T15:59:40.000Z');
+    expect(await findRecentDuplicateMessage(client, { conversationId: 'c1', senderId: 'u1', content: 'Different', now })).toBeNull();
+    const broken = { from: () => { throw new Error('db down'); } } as unknown as SupabaseClient;
+    expect(await findRecentDuplicateMessage(broken, { conversationId: 'c1', senderId: 'u1', content: 'x' })).toBeNull();
+  });
+
+  test('both routes check for a repeat and put their notifications under the deadline', () => {
+    const msg = readFileSync(resolve(process.cwd(), 'app/api/messages/route.ts'), 'utf8');
+    expect(msg.indexOf('findRecentDuplicateMessage(supabase')).toBeLessThan(msg.indexOf(".from('messages')\n    .insert"));
+    expect(msg).toContain('await settleWithin([notifyRecipient], POST_COMMIT_DEADLINE_MS');
+    const acc = readFileSync(resolve(process.cwd(), 'app/api/quotes/[id]/accept/route.ts'), 'utf8');
+    expect(acc).toContain('await settleWithin([notifyParties], POST_COMMIT_DEADLINE_MS');
+  });
 });
