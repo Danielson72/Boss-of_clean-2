@@ -91,4 +91,11 @@ test('the phone clip is cached as immutable only under its content-hashed name',
   expect(config).toContain("source: '/videos/boc-hero-office-m.9b623342.mp4'");
   expect(config).not.toContain("source: '/videos/:file*'");
   expect(hero).toContain(`'${CLIP}'`);
+
+  // Netlify serves public/ files without next.config.js headers.
+  const netlify = readFileSync(resolve(process.cwd(), 'netlify.toml'), 'utf8');
+  const rules = netlify.split('[[headers]]').slice(1);
+  expect(rules).toHaveLength(1);
+  expect(rules[0]).toContain('for = "/videos/boc-hero-office-m.9b623342.mp4"');
+  expect(rules[0]).toContain('Cache-Control = "public, max-age=31536000, immutable"');
 });
