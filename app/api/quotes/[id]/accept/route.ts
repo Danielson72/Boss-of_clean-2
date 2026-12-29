@@ -4,7 +4,9 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { createLogger } from '@/lib/utils/logger';
 import { proHasCapturedQuote } from '@/lib/lead-pii';
 import { scrubText } from '@/lib/pii-filter';
-import { sendQuoteAcceptedProEmail, sendQuoteAcceptedCustomerEmail } from '@/lib/email/notifications';
+import { sendQuoteAcceptedProEmailResult, sendQuoteAcceptedCustomerEmailResult } from '@/lib/email/notifications';
+import { sendLoggedEmail } from '@/lib/notifications/logged-email';
+import { POST_COMMIT_DEADLINE_MS, settleWithin } from '@/lib/notifications/post-commit';
 import { notifyProQuoteAccepted, sendSMSIfEnabled } from '@/lib/sms/notifications';
 
 const logger = createLogger({ file: 'api/quotes/[id]/accept/route' });
@@ -221,63 +223,101 @@ export async function POST(
   const quotedPrice = Number(quote.quoted_price) || 0;
   const businessName = cleaner.business_name || 'Your pro';
 
-  // Pro in-app notification.
-  try {
-    await admin.from('notifications').insert({
-      user_id: cleaner.user_id,
-      type: 'quote_accepted',
-      title: 'Quote Accepted!',
-      message: `Your quote of $${quotedPrice} has been accepted. A booking has been created.`,
-      action_url: '/dashboard/pro/bookings',
-    });
-  } catch (notifErr) {
-    logger.error('Failed to create cleaner notification', { function: 'POST' }, notifErr);
-  }
+  // Everything after the committed accept (in-app rows, contact lookups,
+  // email, SMS) runs under one deadline: awaited, but never long enough to
+  // turn a saved accept into a failed request.
+  const notifyParties = async () => {
+    // Pro in-app notification.
+    try {
+      await admin.from('notifications').insert({
+        user_id: cleaner.user_id,
+        type: 'quote_accepted',
+        title: 'Quote Accepted!',
+        message: `Your quote of $${quotedPrice} has been accepted. A booking has been created.`,
+        action_url: '/dashboard/pro/bookings',
+      });
+    } catch (notifErr) {
+      logger.error('Failed to create cleaner notification', { function: 'POST' }, notifErr);
+    }
 
-  // Fetch contact details (service-role) for pro email/SMS and customer email.
-  const [{ data: proContact }, { data: customer }] = await Promise.all([
-    admin.from('pros').select('business_email, business_phone').eq('id', quote.cleaner_id).single(),
-    admin.from('users').select('full_name, email').eq('id', quote.customer_id).single(),
-  ]);
+    // Fetch contact details (service-role) for pro email/SMS and customer email.
+    const [{ data: proContact }, { data: customer }] = await Promise.all([
+      admin.from('pros').select('business_email, business_phone').eq('id', quote.cleaner_id).single(),
+      admin.from('users').select('full_name, email').eq('id', quote.customer_id).single(),
+    ]);
 
-  // Pro: email + consent-gated SMS. This is the moment before they pay the $30
-  // lead fee, so notify immediately. All non-blocking.
-  if (proContact?.business_email) {
-    sendQuoteAcceptedProEmail({
-      to: proContact.business_email,
-      businessName,
-      quoteAmount: quotedPrice,
-      quoteId,
-    }).catch((err) => logger.error('Failed pro quote-accepted email', { function: 'POST' }, err));
-  }
-  if (proContact?.business_phone) {
-    // Routes through the #89 consent gate (fail-closed): no consent → no text.
-    sendSMSIfEnabled(() =>
-      notifyProQuoteAccepted(cleaner.user_id, proContact.business_phone, quotedPrice)
-    ).catch((err) => logger.error('Pro quote-accepted SMS error', { function: 'POST' }, err));
-  }
+    // Pro: email + consent-gated SMS. This is the moment before they pay the $30
+    // lead fee, so notify immediately. Awaited below, before the response.
+    const sends: Promise<unknown>[] = [];
+    if (proContact?.business_email) {
+      sends.push(
+        sendLoggedEmail({
+          admin,
+          eventType: 'quote_accepted_pro',
+          recipientId: cleaner.user_id,
+          recipientRole: 'cleaner',
+          to: proContact.business_email,
+          quoteRequestId: quoteId,
+          send: (opts) =>
+            sendQuoteAcceptedProEmailResult(
+              {
+                to: proContact.business_email,
+                businessName,
+                quoteAmount: quotedPrice,
+                quoteId,
+              },
+              opts
+            ),
+        })
+      );
+    }
+    if (proContact?.business_phone) {
+      // Routes through the #89 consent gate (fail-closed): no consent → no text.
+      sends.push(
+        sendSMSIfEnabled(() =>
+          notifyProQuoteAccepted(cleaner.user_id, proContact.business_phone, quotedPrice)
+        ).catch((err) => logger.error('Pro quote-accepted SMS error', { function: 'POST' }, err))
+      );
+    }
 
-  // Customer: in-app + email confirmation explaining what happens next.
-  try {
-    await admin.from('notifications').insert({
-      user_id: quote.customer_id,
-      type: 'quote_accepted',
-      title: 'Quote accepted',
-      message: `You accepted ${businessName}'s $${quotedPrice} quote. They'll receive your contact info and reach out to arrange the details.`,
-      action_url: '/dashboard/customer',
-    });
-  } catch (notifErr) {
-    logger.error('Failed to create customer notification', { function: 'POST' }, notifErr);
-  }
-  const customerEmail = customer?.email;
-  if (customerEmail) {
-    sendQuoteAcceptedCustomerEmail({
-      to: customerEmail,
-      customerName: (customer?.full_name as string) || 'there',
-      businessName,
-      quoteAmount: quotedPrice,
-    }).catch((err) => logger.error('Failed customer quote-accepted email', { function: 'POST' }, err));
-  }
+    // Customer: in-app + email confirmation explaining what happens next.
+    try {
+      await admin.from('notifications').insert({
+        user_id: quote.customer_id,
+        type: 'quote_accepted',
+        title: 'Quote accepted',
+        message: `You accepted ${businessName}'s $${quotedPrice} quote. They'll receive your contact info and reach out to arrange the details.`,
+        action_url: '/dashboard/customer',
+      });
+    } catch (notifErr) {
+      logger.error('Failed to create customer notification', { function: 'POST' }, notifErr);
+    }
+    const customerEmail = customer?.email;
+    if (customerEmail) {
+      sends.push(
+        sendLoggedEmail({
+          admin,
+          eventType: 'quote_accepted_customer',
+          recipientId: quote.customer_id,
+          recipientRole: 'customer',
+          to: customerEmail,
+          quoteRequestId: quoteId,
+          send: (opts) =>
+            sendQuoteAcceptedCustomerEmailResult(
+              {
+                to: customerEmail,
+                customerName: (customer?.full_name as string) || 'there',
+                businessName,
+                quoteAmount: quotedPrice,
+              },
+              opts
+            ),
+        })
+      );
+    }
+    await Promise.allSettled(sends);
+  };
+  await settleWithin([notifyParties], POST_COMMIT_DEADLINE_MS, { function: 'POST', quoteId });
 
   logger.info('Quote accepted and booking confirmed', {
     function: 'POST',

@@ -5,7 +5,7 @@
  */
 
 import { createLogger } from '../utils/logger';
-import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton } from './resend';
+import { escapeHtml, stripHeaderNewlines, sendResendEmail, wrapEmailTemplate, generateButton, type SendEmailResult } from './resend';
 
 const logger = createLogger({ file: 'lib/email/new-message' });
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://bossofclean.com';
@@ -57,9 +57,10 @@ export function generateNewMessageHtml(
 /**
  * Send a new message notification email
  */
-export async function sendNewMessageEmail(
-  data: NewMessageEmailData
-): Promise<boolean> {
+export async function sendNewMessageEmailResult(
+  data: NewMessageEmailData,
+  opts: { idempotencyKey?: string } = {}
+): Promise<SendEmailResult> {
   const messagesUrl = messagesUrlFor(data.conversationId);
 
   logger.info('Sending new message notification', {
@@ -68,11 +69,14 @@ export async function sendNewMessageEmail(
     conversationId: data.conversationId,
   });
 
-  const result = await sendResendEmail({
+  return sendResendEmail({
+    idempotencyKey: opts.idempotencyKey,
     to: data.recipientEmail,
     subject: `New message from ${stripHeaderNewlines(data.senderName)}`,
     html: generateNewMessageHtml(data, messagesUrl),
   });
+}
 
-  return result.success;
+export async function sendNewMessageEmail(data: NewMessageEmailData): Promise<boolean> {
+  return (await sendNewMessageEmailResult(data)).success;
 }
