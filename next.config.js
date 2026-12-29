@@ -43,6 +43,21 @@ const nextConfig = {
         source: '/(.*)',
         headers: securityHeaders,
       },
+      {
+        // Homepage HTML is identical for every visitor, so Netlify's CDN may
+        // keep it for 5 minutes and serve a stale copy for up to a day while it
+        // refreshes in the background. Cuts the ~3.7s server wait for most
+        // visits. Cleared automatically on every deploy. Browsers still
+        // revalidate (Cache-Control is untouched). middleware.ts skips '/' so
+        // this response never carries Set-Cookie.
+        source: '/',
+        headers: [
+          {
+            key: 'Netlify-CDN-Cache-Control',
+            value: 'public, durable, s-maxage=300, stale-while-revalidate=86400',
+          },
+        ],
+      },
     ]
   },
   async redirects() {
