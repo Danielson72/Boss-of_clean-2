@@ -94,6 +94,12 @@ export function loggedEmailKey(input: Pick<LoggedEmailInput, 'eventType' | 'quot
 
 type Patch = Record<string, unknown>;
 
+function fromStatesFor(result: SendEmailResult): string[] {
+  // A confirmed acceptance may settle an unknown or failed row; a failure may
+  // only settle an unknown one.
+  return result.success ? ['queued', 'failed'] : ['queued'];
+}
+
 function patchFor(result: SendEmailResult, at: string): Patch {
   return result.success
     ? { delivery_state: 'dispatched', dispatched_at: at, provider_message_id: result.id ?? null, failed_at: null, provider_response_raw: null }
@@ -107,9 +113,14 @@ export async function sendLoggedEmail(input: LoggedEmailInput): Promise<LoggedEm
   const idempotencyKey = `${input.eventType}/${dedupeHash}`;
   const ctx = { function: 'sendLoggedEmail', eventType: input.eventType };
 
-  const update = async (id: string, patch: Patch, what: string) => {
+  // Every update names the states it may move the row from, so a write that
+  // lands late (after its time limit) can never undo a newer, confirmed outcome:
+  // nothing moves a row out of 'dispatched'.
+  const update = async (id: string, patch: Patch, what: string, from: string[]) => {
     try {
-      const r = race(limits.logMs, () => input.admin.from('notification_logs').update(patch).eq('id', id));
+      const r = race(limits.logMs, () =>
+        input.admin.from('notification_logs').update(patch).eq('id', id).in('delivery_state', from)
+      );
       const res = await r.first;
       if (res === TIMED_OUT) throw new Error(`${what} timed out after ${limits.logMs} ms`);
       if ((res as { error: unknown }).error) throw (res as { error: unknown }).error;
@@ -210,16 +221,16 @@ export async function sendLoggedEmail(input: LoggedEmailInput): Promise<LoggedEm
   // 4. Record. A late Resend answer or late insert still lands if it can.
   const settle = async (final: SendEmailResult) => {
     const at = now().toISOString();
-    if (logId) return update(logId, patchFor(final, at), 'update notification_logs state');
+    if (logId) return update(logId, patchFor(final, at), 'update notification_logs state', fromStatesFor(final));
     if (lateInsert) {
       const id = await lateInsert;
-      if (id) return update(id, patchFor(final, at), 'update late notification_logs row');
+      if (id) return update(id, patchFor(final, at), 'update late notification_logs row', fromStatesFor(final));
     }
   };
 
   if (result === null) {
     logger.error('Email send timed out; outcome unknown', ctx);
-    if (logId) await update(logId, { delivery_state: 'queued', provider_response_raw: { note: UNKNOWN_NOTE } }, 'mark outcome unknown');
+    if (logId) await update(logId, { provider_response_raw: { note: UNKNOWN_NOTE } }, 'mark outcome unknown', ['queued']);
     void s.late
       .then((late) => settle(late), (err) => settle({ success: false, error: err instanceof Error ? err.message : String(err) }))
       .catch(() => {});

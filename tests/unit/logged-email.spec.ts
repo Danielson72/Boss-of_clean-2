@@ -13,7 +13,7 @@ type Mode = 'ok' | 'error' | 'reject' | 'hang';
 
 const never = () => new Promise<never>(() => {});
 
-function fakeAdmin(opts: { insert?: Mode; update?: Mode; select?: Mode; existing?: Row[] } = {}) {
+function fakeAdmin(opts: { insert?: Mode; update?: Mode; select?: Mode; existing?: Row[]; updateDelayMs?: (patch: Row) => number } = {}) {
   const rows: Row[] = [...(opts.existing ?? [])];
   const calls: string[] = [];
   const run = async <T>(mode: Mode | undefined, value: () => T) => {
@@ -65,14 +65,19 @@ function fakeAdmin(opts: { insert?: Mode; update?: Mode; select?: Mode; existing
         },
         update(patch: Row) {
           return {
-            eq: (_c: string, id: string) => {
-              calls.push('update');
-              return run(opts.update, () => {
-                const r = rows.find((x) => x.id === id);
-                if (r) Object.assign(r, patch);
-                return { error: null };
-              });
-            },
+            eq: (_c: string, id: string) => ({
+              in: async (col: string, from: unknown[]) => {
+                calls.push('update');
+                const delay = opts.updateDelayMs?.(patch) ?? 0;
+                if (delay) await new Promise((r) => setTimeout(r, delay));
+                // The condition is checked when the write lands, as in the database.
+                return run(opts.update, () => {
+                  const r = rows.find((x) => x.id === id);
+                  if (r && from.includes(r[col])) Object.assign(r, patch);
+                  return { error: null };
+                });
+              },
+            }),
           };
         },
       };
@@ -158,6 +163,23 @@ test.describe('sendLoggedEmail', () => {
     accept({ success: true, id: 'resend-late' });
     await new Promise((r) => setTimeout(r, 20));
     expect(rows[0]).toMatchObject({ delivery_state: 'dispatched', provider_message_id: 'resend-late' });
+  });
+
+  test('a slow "outcome unknown" write landing after the late acceptance does not undo it', async () => {
+    // Writes resolve in reverse order: the acceptance lands first, the stale note last.
+    const { admin, rows } = fakeAdmin({ updateDelayMs: (patch) => ('delivery_state' in patch ? 0 : 75) });
+    const send = () => new Promise<{ success: boolean; id: string }>((r) => setTimeout(() => r({ success: true, id: 'resend-late' }), 30));
+    expect(await sendLoggedEmail({ ...base, admin, send, limits: { sendMs: 5, logMs: 15 } })).toBe('unknown');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(rows[0]).toMatchObject({ delivery_state: 'dispatched', provider_message_id: 'resend-late', provider_response_raw: null });
+  });
+
+  test('a late failure never downgrades a dispatched row', async () => {
+    const existing = [{ id: 'log-9', dedupe_hash: 'other', delivery_state: 'dispatched', provider_message_id: 'resend-ok' }];
+    const { admin, rows } = fakeAdmin({ existing });
+    await (admin.from('notification_logs') as unknown as { update: (p: Row) => { eq: (c: string, id: string) => { in: (c: string, f: unknown[]) => Promise<unknown> } } })
+      .update({ delivery_state: 'failed' }).eq('id', 'log-9').in('delivery_state', ['queued']);
+    expect(rows[0]).toMatchObject({ delivery_state: 'dispatched', provider_message_id: 'resend-ok' });
   });
 
   test('a late row insert still gets the final outcome', async () => {
