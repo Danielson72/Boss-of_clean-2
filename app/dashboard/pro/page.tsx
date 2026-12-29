@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import GetTheAppCard from '@/components/pwa/GetTheAppCard';
 import { useAuth } from '@/lib/context/AuthContext';
 import { ProtectedRoute } from '@/lib/auth/protected-route';
 import { createClient } from '@/lib/supabase/client';
@@ -208,6 +209,9 @@ export default function CleanerDashboard() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="mb-6">
+            <GetTheAppCard role="pro" notificationsHref="/dashboard/pro/notifications" />
+          </div>
           {/* Onboarding / Approval Status Banners */}
           {!profile?.onboarding_completed_at && (
             <div className="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
