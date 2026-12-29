@@ -491,16 +491,18 @@ export async function bulkApprovecleaners(cleanerIds: string[]): Promise<ActionR
 
 
 // ---------------------------------------------------------------------------
-// Message from Daniel: admin sends a note to one user or a whole audience.
+// Message from Daniel: admin sends a note to one pro or to all pros.
 // Each recipient gets an in-app notification (type 'admin_message'); the
 // notifications_dispatch_push trigger (web push PR) also sends it to their
 // phone when they have phone notifications on.
+// Pros only for now: the customer dashboard has no notification list yet, so
+// a customer would never see the text.
 // ---------------------------------------------------------------------------
 
-export type AdminMessageAudience = 'pros' | 'customers' | 'everyone'
+export type AdminMessageAudience = 'pros'
 
 export interface AdminMessageInput {
-  /** One recipient (users.id). Omit and pass audience for a broadcast. */
+  /** One recipient (users.id), who must be a pro. Omit and pass audience for a broadcast. */
   userId?: string
   audience?: AdminMessageAudience
   title: string
@@ -510,6 +512,8 @@ export interface AdminMessageInput {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** A resend of the same title and text within this window skips people who already have it. */
+const RESEND_WINDOW_MS = 24 * 60 * 60 * 1000
 
 export async function sendAdminMessage(input: AdminMessageInput): Promise<ActionResult & { sent?: number; message?: string }> {
   const { isAdmin, userId: adminId, error: authError } = await verifyAdmin()
@@ -525,21 +529,28 @@ export async function sendAdminMessage(input: AdminMessageInput): Promise<Action
   }
 
   const admin = createServiceRoleClient()
-  let recipientIds: string[] = []
+  const recipientIds: string[] = []
 
   if (input.userId) {
     if (!UUID_RE.test(input.userId)) return { success: false, error: 'Invalid user.' }
-    recipientIds = [input.userId]
-  } else if (input.audience) {
-    const roles =
-      input.audience === 'pros' ? ['cleaner'] : input.audience === 'customers' ? ['customer'] : ['cleaner', 'customer']
+    const { data: target, error } = await admin.from('users').select('role').eq('id', input.userId).maybeSingle()
+    if (error) {
+      logger.error('Admin message recipient lookup failed', { function: 'sendAdminMessage' }, error)
+      return { success: false, error: 'Could not load the recipient.' }
+    }
+    if (!target) return { success: false, error: 'Invalid user.' }
+    if ((target as { role: string | null }).role !== 'cleaner') {
+      return { success: false, error: 'Messages can go to pros only for now. Customers have no notification list yet.' }
+    }
+    recipientIds.push(input.userId)
+  } else if (input.audience === 'pros') {
     // Page through users: a single select stops at the API's row limit.
     const PAGE = 1000
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await admin
         .from('users')
         .select('id')
-        .in('role', roles)
+        .eq('role', 'cleaner')
         .order('id')
         .range(from, from + PAGE - 1)
       if (error) {
@@ -551,12 +562,36 @@ export async function sendAdminMessage(input: AdminMessageInput): Promise<Action
       if (page.length < PAGE) break
     }
   } else {
-    return { success: false, error: 'Choose a recipient or audience.' }
+    return { success: false, error: 'Choose a pro or send to all pros.' }
   }
 
   if (recipientIds.length === 0) return { success: false, error: 'No recipients found.' }
 
-  const rows = recipientIds.map((id) => ({
+  // Resend guard: after a partial failure, sending again reaches only the
+  // people who did not get it the first time.
+  const since = new Date(Date.now() - RESEND_WINDOW_MS).toISOString()
+  const already = new Set<string>()
+  for (let i = 0; i < recipientIds.length; i += 200) {
+    const { data, error } = await admin
+      .from('notifications')
+      .select('user_id')
+      .eq('type', 'admin_message')
+      .eq('title', title)
+      .eq('message', message)
+      .gte('created_at', since)
+      .in('user_id', recipientIds.slice(i, i + 200))
+    if (error) {
+      logger.error('Admin message resend check failed', { function: 'sendAdminMessage' }, error)
+      return { success: false, error: 'Could not send.' }
+    }
+    for (const r of (data ?? []) as { user_id: string }[]) already.add(r.user_id)
+  }
+  const pending = recipientIds.filter((id) => !already.has(id))
+  if (pending.length === 0) {
+    return { success: true, message: 'Everyone already has this message.', sent: 0 }
+  }
+
+  const rows = pending.map((id) => ({
     user_id: id,
     type: 'admin_message',
     title,
@@ -571,11 +606,17 @@ export async function sendAdminMessage(input: AdminMessageInput): Promise<Action
     const { error } = await admin.from('notifications').insert(chunk)
     if (error) {
       logger.error('Admin message insert failed', { function: 'sendAdminMessage', sent }, error)
-      return { success: false, error: sent ? `Sent to ${sent}, then failed.` : 'Could not send.', sent }
+      return {
+        success: false,
+        error: sent ? `Sent to ${sent}, then failed. Sending again reaches only the rest.` : 'Could not send.',
+        sent,
+      }
     }
     sent += chunk.length
   }
 
-  logger.info('Admin message sent', { function: 'sendAdminMessage', recipients: sent, broadcast: !input.userId })
-  return { success: true, message: `Sent to ${sent} ${sent === 1 ? 'person' : 'people'}.`, sent }
+  const skipped = already.size
+  logger.info('Admin message sent', { function: 'sendAdminMessage', recipients: sent, skipped, broadcast: !input.userId })
+  const base = `Sent to ${sent} ${sent === 1 ? 'pro' : 'pros'}.`
+  return { success: true, message: skipped ? `${base} ${skipped} already had it.` : base, sent }
 }

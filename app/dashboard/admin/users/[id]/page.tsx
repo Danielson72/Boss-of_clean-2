@@ -203,6 +203,7 @@ export default async function AdminUserDetailPage({ params }: UserDetailPageProp
         </div>
       </div>
 
+      {targetUser.role === 'cleaner' && (
       <Card>
         <CardHeader>
           <CardTitle>Send a message</CardTitle>
@@ -212,6 +213,7 @@ export default async function AdminUserDetailPage({ params }: UserDetailPageProp
           <SendMessageForm userId={targetUser.id} recipientLabel={targetUser.full_name || 'this user'} />
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>

@@ -3,17 +3,16 @@
 import { useState } from 'react';
 import { Send, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { sendAdminMessage, type AdminMessageAudience } from '@/app/dashboard/admin/actions';
+import { sendAdminMessage } from '@/app/dashboard/admin/actions';
 
 const DEFAULT_TITLE = 'Message from Daniel';
 
 /**
  * Admin "Message from Daniel" form. With userId it messages one person;
- * without it, it shows an audience picker (pros / customers / everyone).
+ * without it, it sends to all pros (customers have no notification list yet).
  * Recipients get it in-app and, with phone notifications on, on their phone.
  */
 export default function SendMessageForm({ userId, recipientLabel }: { userId?: string; recipientLabel?: string }) {
-  const [audience, setAudience] = useState<AdminMessageAudience>('pros');
   const [title, setTitle] = useState(DEFAULT_TITLE);
   const [message, setMessage] = useState('');
   const [actionUrl, setActionUrl] = useState('');
@@ -21,7 +20,7 @@ export default function SendMessageForm({ userId, recipientLabel }: { userId?: s
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const isBroadcast = !userId;
-  const audienceLabel = { pros: 'all pros', customers: 'all customers', everyone: 'all pros and customers' }[audience];
+  const audienceLabel = 'all pros';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +29,7 @@ export default function SendMessageForm({ userId, recipientLabel }: { userId?: s
     setResult(null);
     const res = await sendAdminMessage({
       userId,
-      audience: isBroadcast ? audience : undefined,
+      audience: isBroadcast ? 'pros' : undefined,
       title,
       message,
       actionUrl: actionUrl || undefined,
@@ -50,19 +49,7 @@ export default function SendMessageForm({ userId, recipientLabel }: { userId?: s
   return (
     <form onSubmit={submit} className="space-y-3">
       {isBroadcast ? (
-        <div>
-          <label htmlFor="msg-audience" className="block text-sm font-medium mb-1">Send to</label>
-          <select
-            id="msg-audience"
-            value={audience}
-            onChange={(e) => setAudience(e.target.value as AdminMessageAudience)}
-            className={input}
-          >
-            <option value="pros">All pros</option>
-            <option value="customers">All customers</option>
-            <option value="everyone">Everyone (pros + customers)</option>
-          </select>
-        </div>
+        <p className="text-sm text-muted-foreground">To: all pros</p>
       ) : (
         recipientLabel && <p className="text-sm text-muted-foreground">To: {recipientLabel}</p>
       )}

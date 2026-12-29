@@ -245,8 +245,8 @@ export default async function AdminDashboard() {
             <CardHeader>
               <CardTitle>Message from Daniel</CardTitle>
               <CardDescription>
-                Send a note to all pros, all customers, or everyone. It shows in their notifications and on their
-                phone if phone notifications are on. To message one person, open them under Users.
+                Send a note to all pros. It shows in their notifications and on their phone if phone
+                notifications are on. To message one pro, open them under Users.
               </CardDescription>
             </CardHeader>
             <CardContent>
