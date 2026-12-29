@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import PushToggle from '@/components/notifications/PushToggle';
 import { useAuth } from '@/lib/context/AuthContext';
 import { ProtectedRoute } from '@/lib/auth/protected-route';
 import { createClient } from '@/lib/supabase/client';
@@ -110,6 +111,9 @@ export default function CustomerNotificationsPage() {
 
         {/* Main Content */}
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="mb-6">
+            <PushToggle />
+          </div>
           <div className="bg-white rounded-lg shadow-sm p-6">
             <div className="mb-6">
               <h2 className="text-lg font-semibold text-gray-900 mb-2">Email Notifications</h2>
