@@ -13,7 +13,7 @@ import type { ConversationDetail } from '@/lib/types/api';
 
 export default function ConversationPage() {
   const params = useParams<{ conversationId: string }>();
-  const conversationId = params.conversationId;
+  const conversationId = params?.conversationId ?? '';
   const { user, isCustomer } = useAuth();
   const router = useRouter();
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);

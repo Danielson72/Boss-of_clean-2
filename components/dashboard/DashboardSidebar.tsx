@@ -38,7 +38,7 @@ export function DashboardSidebar({ links }: DashboardSidebarProps) {
     if (href === pathname) return true;
     // For non-overview links, check if current path starts with the link href
     const isOverview = links[0]?.href === href;
-    if (!isOverview && pathname.startsWith(href + '/')) return true;
+    if (!isOverview && pathname?.startsWith(href + '/')) return true;
     return false;
   };
 

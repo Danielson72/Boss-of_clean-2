@@ -44,7 +44,9 @@ async function getProContact(cleanerId: string): Promise<{ email: string; busine
     .select('business_name, user_id, user:users(email)')
     .eq('id', cleanerId)
     .single()
-  const email = (data?.user as Record<string, unknown>)?.email as string | undefined
+  // The users embed can come back as an object or a one-item array.
+  const userRow = Array.isArray(data?.user) ? data?.user[0] : data?.user
+  const email = (userRow as { email?: string } | null | undefined)?.email
   if (!email || !data?.business_name || !data?.user_id) return null
   return { email, business_name: data.business_name, user_id: data.user_id }
 }

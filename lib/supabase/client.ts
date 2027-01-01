@@ -1,8 +1,11 @@
 import { createBrowserClient } from '@supabase/ssr'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
-let client: ReturnType<typeof createBrowserClient> | null = null
+// Typed explicitly: ReturnType<typeof createBrowserClient> resolves to `any`
+// (the function is overloaded and generic), which hid every browser-client type.
+let client: SupabaseClient | null = null
 
-export function createClient() {
+export function createClient(): SupabaseClient {
   if (client) return client
 
   client = createBrowserClient(
