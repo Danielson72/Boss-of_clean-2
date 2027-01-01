@@ -1,0 +1,37 @@
+# CI gate (auto-merge loop, Open Brain 10b1b16a). Required check: "ci".
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Ratchet: main already has lint and type errors. A PR may not add new ones.
+      # When you fix some, lower the baseline in the same PR.
+      - name: Lint (no new errors, baseline 5)
+        run: |
+          n=$(npx next lint 2>&1 | tee lint.log | grep -c '  Error: ' || true)
+          echo "lint errors: $n (baseline 5)"; [ "$n" -le 5 ] || { grep '  Error: ' -B1 lint.log | tail -40; exit 1; }
+      - name: Typecheck (no new errors, baseline 41)
+        run: |
+          n=$(npx tsc --noEmit 2>&1 | tee tsc.log | grep -c 'error TS' || true)
+          echo "type errors: $n (baseline 41)"; [ "$n" -le 41 ] || { grep 'error TS' tsc.log | tail -60; exit 1; }
+      # Build runs in the Netlify deploy preview (required check), which has the env vars.

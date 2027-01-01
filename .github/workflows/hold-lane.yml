@@ -1,0 +1,101 @@
+# Hold lane gate (auto-merge loop, Open Brain 10b1b16a).
+# Runs from MAIN via pull_request_target, so a PR cannot weaken it. It never checks out PR code.
+# Posts commit status "hold-lane" on the PR head:
+#   success -> auto lane, or Daniel added the daniel-approved label
+#   failure -> PR touches a hold path / risky SQL / is labeled needs-daniel
+# Any new push removes daniel-approved, so approval always covers the latest commit.
+name: hold-lane
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+jobs:
+  evaluate:
+    name: hold-lane-eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/hold-paths.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const OWNER_LOGIN = 'Danielson72';
+            const { owner, repo } = context.repo;
+            const pathRes = fs.readFileSync('.github/hold-paths.txt', 'utf8')
+              .split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
+              .map(l => new RegExp(l, 'i'));
+            // Destructive or security-sensitive SQL in added lines.
+            const SQL_RISK = /\bdrop\s+(table|column|schema|view|materialized|function|policy|trigger|type|constraint|index)\b|\brename\s+(to|column)\b|\btruncate\b|\bdelete\s+from\b|\b(create|alter)\s+policy\b|\brow\s+level\s+security\b|\bgrant\b|\brevoke\b|\bauth\.|\bsecurity\s+definer\b|\balter\s+column\b[^;]*\btype\b|\bupdate\s+[\w."]+\s+set\b/i;
+
+            async function evaluate(pr, action) {
+              const sha = pr.head.sha;
+              const setStatus = (state, description) => github.rest.repos.createCommitStatus({
+                owner, repo, sha, state, context: 'hold-lane',
+                description: description.slice(0, 139),
+                target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              });
+              const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
+              const reasons = [];
+              if (files.length >= 3000) reasons.push('PR too large to list every file');
+              for (const f of files) {
+                for (const n of [f.filename, f.previous_filename].filter(Boolean)) {
+                  const hit = pathRes.find(r => r.test(n));
+                  if (hit) { reasons.push(`${n} (hold path ${hit.source})`); break; }
+                }
+                if (/\.sql$/i.test(f.filename) && !/(^|\/)(tests?|__tests__)\//i.test(f.filename)) {
+                  if (f.status === 'removed' || f.status === 'renamed') reasons.push(`${f.filename}: SQL file ${f.status}`);
+                  else if (!f.patch) reasons.push(`${f.filename}: diff too large to scan`);
+                  else {
+                    const added = f.patch.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+                    const m = added.match(SQL_RISK);
+                    if (m) reasons.push(`${f.filename}: SQL "${m[0]}"`);
+                  }
+                }
+              }
+              let labels = (await github.rest.issues.listLabelsOnIssue({ owner, repo, issue_number: pr.number, per_page: 100 })).data.map(l => l.name);
+              if (action === 'synchronize' && labels.includes('daniel-approved')) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name: 'daniel-approved' });
+                labels = labels.filter(n => n !== 'daniel-approved');
+                core.notice(`#${pr.number}: new commits pushed, daniel-approved removed`);
+              }
+              if (labels.includes('needs-daniel') && reasons.length === 0) reasons.push('labeled needs-daniel');
+              if (reasons.length === 0) {
+                await setStatus('success', 'Auto lane: no hold paths touched');
+                core.info(`#${pr.number}: auto lane`);
+                return;
+              }
+              core.info(`#${pr.number} held:\n - ` + reasons.join('\n - '));
+              if (!labels.includes('needs-daniel')) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: ['needs-daniel'] });
+              }
+              if (labels.includes('daniel-approved')) {
+                const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: pr.number, per_page: 100 });
+                const last = events.filter(e => e.event === 'labeled' && e.label && e.label.name === 'daniel-approved').pop();
+                if (last && last.actor && last.actor.login === OWNER_LOGIN) {
+                  await setStatus('success', `Hold lane: approved by ${OWNER_LOGIN}`);
+                  return;
+                }
+                await setStatus('failure', `daniel-approved was added by ${last && last.actor ? last.actor.login : 'unknown'}, not ${OWNER_LOGIN}`);
+                return;
+              }
+              await setStatus('failure', `Hold lane (${reasons.length}): ${reasons[0]}. Daniel adds daniel-approved to release.`);
+            }
+
+            if (context.eventName === 'workflow_dispatch') {
+              const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+              for (const pr of prs) await evaluate(pr, 'dispatch');
+            } else {
+              await evaluate(context.payload.pull_request, context.payload.action);
+            }

@@ -1,0 +1,33 @@
+# Hold lane: a PR touching any path matching one of these regexes (case-insensitive)
+# waits for Daniel (label daniel-approved). Read from main, never from the PR.
+# SQL files are also scanned for DROP / RENAME / TRUNCATE / DELETE / policies / RLS / GRANT / auth.
+# Source: auto-merge loop spec, Open Brain 10b1b16a.
+
+# Stripe / payments / webhooks
+stripe
+webhook
+payment
+billing
+checkout
+# Auth / middleware
+(^|/)middleware\.(ts|js)$
+(^|/)auth/
+(^|/)lib/supabase/
+# RLS policies
+rls
+polic
+# Secrets / env / deploy config
+(^|/)\.env
+secret
+netlify\.toml$
+# Repo policy and CI (keeps agents from editing the gates)
+^\.github/
+# BOC: $30 lead unlock flow and existing CODEOWNERS sensitive paths
+unlock
+^app/api/leads/
+^lib/actions/
+^lib/auth/
+^app/dashboard/admin/
+^lib/sms/
+^next\.config\.js$
+^package(-lock)?\.json$
