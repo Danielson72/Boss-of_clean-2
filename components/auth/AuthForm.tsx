@@ -153,7 +153,7 @@ export function AuthForm({ mode, role = 'customer', initialError = null }: AuthF
           },
         })
         if (signUpError) throw signUpError
-        if (!isFreshSignup(authData.user)) {
+        if (!authData.user || !isFreshSignup(authData.user)) {
           setError('An account with this email already exists. Please sign in instead.')
           setLoading(false)
           return
@@ -519,7 +519,7 @@ export function AuthForm({ mode, role = 'customer', initialError = null }: AuthF
           <p className="text-center text-sm text-muted-foreground">
             {mode === 'login' ? (
               <>
-                Don't have an account?{' '}
+                Don&apos;t have an account?{' '}
                 <a href="/signup" className="text-primary hover:underline">
                   Sign up
                 </a>

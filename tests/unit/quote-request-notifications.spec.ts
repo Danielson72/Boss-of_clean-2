@@ -354,7 +354,8 @@ function loadSidebarHook(fakeClient: unknown) {
     },
   };
 
-  Module._load = function (request: string, ...rest: unknown[]) {
+  Module._load = function (this: unknown, ...args: unknown[]) {
+    const [request, ...rest] = args as [string, ...unknown[]];
     if (request === 'react') return fakeReact;
     if (request === '@/lib/supabase/client' || request.endsWith('/lib/supabase/client')) {
       return { createClient: () => fakeClient };

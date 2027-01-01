@@ -1,5 +1,5 @@
 import './globals.css';
-import type { Metadata, Viewport } from 'next';
+import type { Metadata } from 'next';
 
 import { DM_Sans, Playfair_Display } from 'next/font/google';
 import { GoogleAnalytics } from '@next/third-parties/google';
@@ -85,7 +85,7 @@ export const metadata: Metadata = {
 // never reuse a sibling brand's measurement ID here.
 const GA_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-C50MQ6QYXF';
 
-export const viewport: Viewport = {
+export const viewport = {
   themeColor: '#2563EB',
   width: 'device-width',
   initialScale: 1,

@@ -252,7 +252,7 @@ export default function ScrollWorldHero({ services }: { services: string[] }) {
                     muted
                     playsInline
                     preload={i === 0 ? 'auto' : 'none'}
-                    // @ts-expect-error non-standard but required for older iOS
+                    // non-standard but required for older iOS
                     webkit-playsinline="true"
                   />
                 ))}
